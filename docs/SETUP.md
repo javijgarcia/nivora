@@ -1,0 +1,79 @@
+# Puesta en marcha: Supabase + Vercel + iPhone
+
+Todo con planes gratuitos. Tiempo estimado: 20–30 min.
+
+## 1. Supabase (base de datos y login)
+
+1. Crea cuenta en <https://supabase.com> → **New project**. Elige una región de la UE (p. ej. Frankfurt) y guarda la contraseña de la base de datos.
+   - Recomendado: **dos proyectos**, `nivora-dev` (pruebas) y `nivora-prod` (tus datos reales).
+2. **Aplica la migración.** Opción simple: *SQL Editor → New query* → pega el contenido de
+   `supabase/migrations/20261210000001_foundation.sql` → **Run**. Debe terminar sin errores.
+   (Opción CLI: `npx supabase link --project-ref <ref>` y `npx supabase db push`.)
+3. **Authentication → URL Configuration**
+   - *Site URL*: `http://localhost:3000` (en prod, tu dominio de Vercel).
+   - *Redirect URLs*: añade `http://localhost:3000/**` y `https://TU-APP.vercel.app/**`.
+4. **Authentication → Sign In / Providers → Email**
+   - Para uso personal puedes desactivar **Confirm email** (entras al registrarte). Si lo dejas activo, abre el email desde el **mismo navegador/dispositivo** donde te registraste.
+   - Sube la longitud mínima de contraseña a 8 o más.
+5. **Una vez creada tu cuenta**, desactiva *Allow new users to sign up* (mismo menú de Auth). Así nadie más puede registrarse en tu proyecto. Cuando quieras abrirla a más gente, vuelves a activarlo.
+6. **Project Settings → API** → copia:
+   - `Project URL`
+   - La clave pública: **publishable key** (`sb_publishable_…`) o, en proyectos antiguos, `anon`.
+   - ⚠️ **No uses nunca la `service_role` / secret key** en esta app: no la necesita y daría acceso total a tus datos.
+
+## 2. Variables de entorno
+
+```bash
+cp .env.example .env.local
+```
+
+```
+NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxxx
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
+```
+
+Las variables `NEXT_PUBLIC_*` acaban en el navegador. Es seguro **porque RLS protege los datos** (probado en `tests/db`), pero por eso mismo nunca pongas aquí un secreto.
+
+## 3. Probar en local
+
+```bash
+npm install
+npm run dev          # desarrollo (sin service worker)
+# para probar PWA + offline:
+npm run build && npm start
+```
+
+Regístrate en `/register`. La primera vez se crean automáticamente tu perfil, preferencias y las categorías por defecto.
+
+## 4. Vercel (publicar)
+
+1. Sube el proyecto a un repositorio de GitHub (el `.gitignore` ya excluye `.env*`).
+2. <https://vercel.com> → **Add New → Project** → importa el repo (framework: Next.js, sin cambiar nada).
+3. En **Environment Variables** añade las tres variables de arriba usando el proyecto Supabase **de producción** y `NEXT_PUBLIC_SITE_URL=https://TU-APP.vercel.app`.
+4. Deploy. Después, vuelve a Supabase y añade esa URL en *Site URL* y *Redirect URLs* (paso 1.3).
+
+## 5. Instalar en el iPhone y probar el modo offline
+
+1. Abre la URL en **Safari** (no en Chrome) → botón Compartir → **Añadir a pantalla de inicio**.
+2. Abre NIVORA desde el icono, inicia sesión y deja que cargue **una vez con conexión** (así guarda cuentas y categorías en el dispositivo).
+3. Crea al menos una cuenta.
+4. **Modo avión** → abre NIVORA desde el icono → debe mostrar "Sin conexión" con el formulario → registra un gasto → debe decir "Guardado en el dispositivo".
+5. Quita el modo avión → abre NIVORA → el movimiento debe aparecer en *Actividad* y el saldo actualizarse.
+
+### Lista de comprobación en iPhone (no he podido probarla yo)
+
+- [ ] La app se instala y abre a pantalla completa con el icono "N".
+- [ ] La barra de estado (hora/batería) se lee bien en modo claro y oscuro. *(Configurado como `default`; si se ve mal, se cambia en `src/app/layout.tsx`.)*
+- [ ] Al abrir sin red aparece la pantalla offline y no el error de Safari.
+- [ ] Los movimientos registrados sin red siguen ahí tras cerrar la app del todo y reabrirla.
+- [ ] Al volver la red se sincronizan solos (puede tardar unos segundos tras abrir la app).
+- [ ] Teclado numérico al escribir el importe; sin zoom al enfocar campos.
+- [ ] Zona segura inferior: la barra de navegación no queda tapada por la barra de gestos.
+- [ ] Pantalla de carga (splash): iOS puede mostrar una pantalla en blanco unos instantes al abrir; es cosmético y se mejora con imágenes de arranque en una fase posterior.
+
+## 6. Mantenimiento
+
+- **Proyecto pausado por inactividad (plan gratuito):** entra al panel de Supabase y pulsa *Restore*; los datos se conservan. Usar la app con regularidad lo evita.
+- **Copia de seguridad:** hasta que llegue la exportación (Fase 7), Supabase → *Database → Backups* (según plan) o `pg_dump`. Hazlo antes de cambios grandes.
+- **Cambios de esquema:** siempre como migración nueva en `supabase/migrations/` (nunca editando la anterior una vez aplicada en producción).

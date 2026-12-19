@@ -1,0 +1,165 @@
+@import 'tailwindcss';
+
+/* Modo oscuro por clase (next-themes añade .dark al <html>) */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* -----------------------------------------------------------------------------
+   Tokens de diseño NIVORA
+   Paleta base: petróleo #102B35 · menta #67D6AD · verde #238B70 ·
+                blanco cálido #F4F7F5 · gris suave #E8EFEC · coral #E76F6F
+   Los tonos de TEXTO se oscurecen/aclaran donde la paleta base no llega a 4.5:1
+   (WCAG AA): p. ej. texto de gasto en claro usa #B93C3C en lugar del coral puro.
+   ----------------------------------------------------------------------------- */
+:root {
+  --background: #f4f7f5;
+  --surface: #ffffff;
+  --surface-2: #e8efec;
+  --foreground: #102b35;
+  --muted: #4f6872;
+  --border: #d5e0db;
+  --primary: #102b35;
+  --primary-foreground: #f4f7f5;
+  --accent: #67d6ad;
+  --accent-foreground: #102b35;
+  --brand: #238b70;
+  --income: #1b7a60;
+  --expense: #b93c3c;
+  --transfer: #3a68a8;
+  --danger: #b93c3c;
+  --ring: #238b70;
+  --shadow: 0 1px 2px rgb(16 43 53 / 0.06), 0 8px 24px -12px rgb(16 43 53 / 0.18);
+}
+
+.dark {
+  --background: #0b1f26;
+  --surface: #102b35;
+  --surface-2: #17394a;
+  --foreground: #f4f7f5;
+  --muted: #9db3bb;
+  --border: #1f4252;
+  --primary: #67d6ad;
+  --primary-foreground: #0b1f26;
+  --accent: #67d6ad;
+  --accent-foreground: #102b35;
+  --brand: #67d6ad;
+  --income: #67d6ad;
+  --expense: #ef8383;
+  --transfer: #8db4ec;
+  --danger: #ef8383;
+  --ring: #67d6ad;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -12px rgb(0 0 0 / 0.6);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-brand: var(--brand);
+  --color-income: var(--income);
+  --color-expense: var(--expense);
+  --color-transfer: var(--transfer);
+  --color-danger: var(--danger);
+  --color-ring: var(--ring);
+  --shadow-card: var(--shadow);
+  --radius-card: 1.25rem;
+  /* Sin descarga de fuentes: en iPhone se usa SF Pro; carga instantánea y funciona offline */
+  --font-sans: ui-sans-serif, -apple-system, 'SF Pro Text', 'Segoe UI', Inter, Roboto, system-ui, sans-serif;
+}
+
+/* Estilos base en @layer base: el CSS sin capa le gana a TODAS las utilidades de Tailwind v4 */
+@layer base {
+  html {
+    color-scheme: light dark;
+    -webkit-text-size-adjust: 100%;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  html:not(.dark) {
+    color-scheme: light;
+  }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* iOS hace zoom en inputs < 16px */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+/* Scroll horizontal con imán para el carrusel de cuentas, sin barra visible */
+.snap-row {
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.snap-row::-webkit-scrollbar {
+  display: none;
+}
+.snap-row > * {
+  scroll-snap-align: start;
+}
+
+/* Microinteracción de guardado */
+@keyframes pop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes slide-up {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.animate-pop {
+  animation: pop 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.animate-slide-up {
+  animation: slide-up 0.25s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pop,
+  .animate-slide-up {
+    animation: none;
+  }
+  * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

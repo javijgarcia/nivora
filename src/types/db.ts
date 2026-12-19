@@ -1,0 +1,72 @@
+/**
+ * Tipos de las filas de la base de datos (a mano en la Fase 1).
+ * Cuando el esquema crezca: `supabase gen types typescript --project-id <id> > src/types/database.ts`
+ *
+ * Nota: PostgREST devuelve `numeric` como number en JSON → siempre convertir con decimalToCents().
+ */
+
+export type AccountType = 'checking' | 'savings' | 'cash' | 'card' | 'investment' | 'other'
+export type CategoryKind = 'income' | 'expense'
+export type TransactionType = 'income' | 'expense' | 'transfer'
+export type TransactionStatus = 'posted' | 'pending'
+export type ThemePreference = 'system' | 'light' | 'dark'
+
+export interface AccountRow {
+  id: string
+  name: string
+  type: AccountType
+  institution: string | null
+  icon: string
+  color: string
+  initial_balance: number
+  initial_balance_date: string
+  currency: string
+  is_archived: boolean
+  include_in_net_worth: boolean
+  sort_order: number
+}
+
+export interface AccountBalanceRow {
+  account_id: string
+  currency: string
+  balance: number
+}
+
+export interface CategoryRow {
+  id: string
+  parent_id: string | null
+  name: string
+  kind: CategoryKind
+  icon: string
+  color: string
+  sort_order: number
+  is_archived: boolean
+}
+
+export interface TransactionRow {
+  id: string
+  account_id: string
+  category_id: string | null
+  type: TransactionType
+  status: TransactionStatus
+  amount: number
+  description: string
+  notes: string | null
+  occurred_on: string
+  transfer_id: string | null
+  transfer_direction: 'in' | 'out' | null
+  created_at: string
+}
+
+export interface UserPreferencesRow {
+  theme: ThemePreference
+  hide_balances: boolean
+  auto_hide_on_open: boolean
+}
+
+export interface ProfileRow {
+  display_name: string | null
+  timezone: string
+  locale: string
+  currency: string
+}
