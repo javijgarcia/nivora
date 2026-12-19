@@ -1,0 +1,65 @@
+# NIVORA
+
+> Tu dinero. Tu visión. Tu control.
+
+Aplicación de finanzas personales (PWA) con Next.js 16, Supabase y Vercel. Pensada para instalarse en el iPhone y **registrar movimientos aunque no haya internet**.
+
+**Estado: Fase 1 — Fundación (v0.1).** Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para el diseño completo y [docs/SETUP.md](docs/SETUP.md) para ponerla en marcha.
+
+## Qué incluye la Fase 1
+
+| Área | Estado |
+|---|---|
+| Base de datos PostgreSQL (7 tablas + vista de saldos + RPC de traspasos) con **RLS** y migración versionada | ✅ probada en Postgres real |
+| Autenticación: registro, login, logout, recuperar y cambiar contraseña, perfil | ✅ |
+| Navegación inferior (Inicio · Actividad · **Añadir** · Calendario · Patrimonio) y barra lateral en escritorio | ✅ |
+| Sistema visual: paleta NIVORA, modo claro/oscuro/automático, safe areas de iOS | ✅ |
+| PWA instalable (manifest, iconos, service worker seguro) | ✅ (ver "Pendiente de verificar en iPhone") |
+| **Registro de ingresos/gastos sin conexión** (cola local + sincronización idempotente) | ✅ probado en Chromium |
+| Cuentas: crear y listar con saldo conciliado | ✅ |
+| Inicio con saldo total, cuentas y últimos movimientos (datos reales) · ocultar saldos con el ojo | ✅ |
+| Calendario, Patrimonio avanzado | ⏳ pantallas honestas "disponible en la Fase N", sin datos falsos |
+
+Editar/borrar movimientos, transferencias en la interfaz, filtros y búsqueda llegan en la **Fase 2** (la base de datos ya los soporta).
+
+## Puesta en marcha rápida
+
+```bash
+npm install
+cp .env.example .env.local        # y rellena las claves de Supabase (ver docs/SETUP.md)
+npm run dev                       # http://localhost:3000
+```
+
+El service worker **solo se registra en producción**. Para probar la PWA/offline en local:
+
+```bash
+npm run build && npm start
+```
+
+## Scripts
+
+| Comando | Qué hace |
+|---|---|
+| `npm run dev` | Servidor de desarrollo |
+| `npm run build` / `npm start` | Compilación y servidor de producción |
+| `npm run typecheck` | TypeScript estricto |
+| `npm test` | 79 tests: BD + RLS (Postgres real en memoria), dinero, fechas, outbox/sincronización, colores |
+| `npm run test:e2e` | Recorrido completo en Chromium (iPhone 13) contra un Supabase simulado; requiere `npm run build` antes |
+| `npm run icons` | Regenera los iconos PNG de la PWA |
+
+## Estructura
+
+```
+src/
+  app/            rutas (App Router): (app) privadas · (auth) acceso · offline · auth/* callbacks
+  components/     ui/ (botón, campos, tarjeta, logo), layout/ (navegación, cabeceras)
+  features/       auth · accounts · transactions · offline · privacy · preferences
+  lib/            money, dates, color, supabase/, offline/ (Dexie, outbox, sync)
+  schemas/        validación Zod (cliente y servidor)
+  types/          tipos de filas de la BD
+supabase/migrations/   SQL versionado
+public/sw.js           service worker
+tests/                 db/ (RLS) · unit/
+scripts/               e2e, mock de Supabase, generador de iconos
+```
+"# nivora" 
