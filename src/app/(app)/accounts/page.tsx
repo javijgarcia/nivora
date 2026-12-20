@@ -42,7 +42,8 @@ export default async function AccountsPage() {
         <ul className="space-y-3">
           {active.map((a) => (
             <li key={a.id}>
-              <Card className="flex items-center gap-3">
+              <Link href={`/accounts/${a.id}`} className="block">
+              <Card className="flex items-center gap-3 transition active:scale-[0.99]">
                 <span
                   className="grid size-12 shrink-0 place-items-center rounded-2xl"
                   style={{ backgroundColor: a.color, color: readableOn(a.color) }}
@@ -59,6 +60,7 @@ export default async function AccountsPage() {
                 </div>
                 <Amount cents={a.balanceCents} currency={a.currency} className="shrink-0 text-lg font-bold" />
               </Card>
+              </Link>
             </li>
           ))}
         </ul>
@@ -69,16 +71,17 @@ export default async function AccountsPage() {
           <h2 className="mb-2 text-sm font-semibold text-muted">Archivadas ({archived.length})</h2>
           <ul className="space-y-2">
             {archived.map((a) => (
-              <li key={a.id} className="flex items-center justify-between rounded-xl bg-surface-2 px-4 py-3 text-sm">
-                <span className="truncate">{a.name}</span>
-                <Amount cents={a.balanceCents} currency={a.currency} className="text-muted" />
+              <li key={a.id}>
+                <Link href={`/accounts/${a.id}`} className="flex min-h-12 items-center justify-between rounded-xl bg-surface-2 px-4 py-3 text-sm">
+                  <span className="truncate">{a.name}</span>
+                  <Amount cents={a.balanceCents} currency={a.currency} className="text-muted" />
+                </Link>
               </li>
             ))}
           </ul>
         </section>
       ) : null}
 
-      <p className="mt-6 text-center text-xs text-muted">Editar y archivar cuentas llega en la Fase 2.</p>
     </Page>
   )
 }

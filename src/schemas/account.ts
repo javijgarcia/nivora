@@ -26,6 +26,10 @@ export const createAccountSchema = z.object({
     return cents
   }),
   initialBalanceDate: isoDate,
+  includeInNetWorth: z.boolean().default(true),
 })
 
 export type CreateAccountInput = z.infer<typeof createAccountSchema>
+
+export const updateAccountSchema = createAccountSchema.extend({ id: z.uuid() })
+export type UpdateAccountInput = z.infer<typeof updateAccountSchema>

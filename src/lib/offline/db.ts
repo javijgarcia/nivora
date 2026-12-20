@@ -11,18 +11,32 @@ export interface TransactionPayload {
   description: string
   notes: string | null
   occurredOn: string // YYYY-MM-DD
+  tags?: string[] // ausente en elementos guardados antes de la Fase 2
 }
 
-export interface OutboxItem {
+/** Traspaso pendiente de enviar: se crea con la RPC atómica create_transfer. */
+export interface TransferPayload {
+  id: string
+  fromAccountId: string
+  toAccountId: string
+  amountCents: number
+  occurredOn: string
+  description: string
+  notes: string | null
+}
+
+interface OutboxBase {
   id: string // = payload.id
   user_id: string
-  kind: 'transaction'
-  payload: TransactionPayload
   status: 'pending' | 'failed'
   error?: string
   attempts: number
   created_at: number // epoch ms (orden de envío)
 }
+
+export type OutboxItem =
+  | (OutboxBase & { kind: 'transaction'; payload: TransactionPayload })
+  | (OutboxBase & { kind: 'transfer'; payload: TransferPayload })
 
 export interface CachedAccount {
   id: string
@@ -42,6 +56,7 @@ export interface CachedCategory {
   icon: string
   color: string
   sort_order: number
+  parent_id?: string | null // ausente en copias anteriores a la Fase 2 (se renueva al abrir la app con conexión)
 }
 
 export interface MetaRow {

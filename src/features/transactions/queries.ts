@@ -1,6 +1,7 @@
 import 'server-only'
 import { cache } from 'react'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { EMPTY_FILTERS, PAGE_SIZE, type ActivityFilters } from '@/lib/activity-filters'
 import { decimalToCents } from '@/lib/money'
 import type {
   AccountBalanceRow,
@@ -8,6 +9,7 @@ import type {
   CategoryRow,
   ProfileRow,
   TransactionRow,
+  TransferRow,
   UserPreferencesRow,
 } from '@/types/db'
 
@@ -51,46 +53,175 @@ export interface TransactionView {
   status: TransactionRow['status']
   amountCents: number
   description: string
+  notes: string | null
+  tags: string[]
   occurredOn: string
   direction: 'in' | 'out' | null
+  transferId: string | null
+  accountId: string
   accountName: string
   accountColor: string
+  categoryId: string | null
   categoryName: string | null
   categoryIcon: string | null
   categoryColor: string | null
 }
 
+type TxLike = Pick<
+  TransactionRow,
+  | 'id'
+  | 'account_id'
+  | 'category_id'
+  | 'type'
+  | 'status'
+  | 'amount'
+  | 'description'
+  | 'notes'
+  | 'tags'
+  | 'occurred_on'
+  | 'transfer_id'
+  | 'transfer_direction'
+>
+
+function toView(t: TxLike, accountById: Map<string, AccountRow>, categoryById: Map<string, CategoryRow>): TransactionView {
+  const account = accountById.get(t.account_id)
+  const category = t.category_id ? categoryById.get(t.category_id) : undefined
+  return {
+    id: t.id,
+    type: t.type,
+    status: t.status,
+    amountCents: decimalToCents(t.amount),
+    description: t.description,
+    notes: t.notes ?? null,
+    tags: t.tags ?? [],
+    occurredOn: t.occurred_on,
+    direction: t.transfer_direction,
+    transferId: t.transfer_id,
+    accountId: t.account_id,
+    accountName: account?.name ?? 'Cuenta',
+    accountColor: account?.color ?? '#238B70',
+    categoryId: t.category_id,
+    categoryName: category?.name ?? null,
+    categoryIcon: category?.icon ?? null,
+    categoryColor: category?.color ?? null,
+  }
+}
+
+const TX_COLUMNS =
+  'id, account_id, category_id, type, status, amount, description, notes, tags, occurred_on, transfer_id, transfer_direction, created_at'
+
+/** Últimos movimientos (para la portada). */
 export async function loadTransactions(limit: number): Promise<TransactionView[]> {
   const supabase = await createSupabaseServerClient()
   const [{ accounts, categories }, tx] = await Promise.all([
     loadReference(),
     supabase
       .from('transactions')
-      .select('id, account_id, category_id, type, status, amount, description, occurred_on, transfer_direction, created_at')
+      .select(TX_COLUMNS)
       .order('occurred_on', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(limit),
   ])
   const accountById = new Map(accounts.map((a) => [a.id, a]))
   const categoryById = new Map(categories.map((c) => [c.id, c]))
-  return (check(tx, 'los movimientos') as TransactionRow[]).map((t) => {
-    const account = accountById.get(t.account_id)
-    const category = t.category_id ? categoryById.get(t.category_id) : undefined
-    return {
-      id: t.id,
-      type: t.type,
-      status: t.status,
-      amountCents: decimalToCents(t.amount),
-      description: t.description,
-      occurredOn: t.occurred_on,
-      direction: t.transfer_direction,
-      accountName: account?.name ?? 'Cuenta',
-      accountColor: account?.color ?? '#238B70',
-      categoryName: category?.name ?? null,
-      categoryIcon: category?.icon ?? null,
-      categoryColor: category?.color ?? null,
+  return (check(tx, 'los movimientos') as TransactionRow[]).map((t) => toView(t, accountById, categoryById))
+}
+
+export interface ActivityResult {
+  rows: TransactionView[]
+  total: number
+  incomeCents: number
+  expenseCents: number
+}
+
+/**
+ * Búsqueda con filtros y paginación. Una sola consulta (RPC search_transactions): devuelve la página
+ * y, calculados sobre TODO el conjunto filtrado, el recuento y los totales de ingresos/gastos.
+ * Los filtros ya llegan validados por parseFilters().
+ */
+export async function searchTransactions(f: ActivityFilters, pageSize = PAGE_SIZE): Promise<ActivityResult> {
+  const supabase = await createSupabaseServerClient()
+  const [{ accounts, categories }, res] = await Promise.all([
+    loadReference(),
+    supabase.rpc('search_transactions', {
+      p_q: f.q || null,
+      p_type: f.type,
+      p_account_id: f.account,
+      p_category_id: f.category,
+      p_status: f.status,
+      p_from: f.from,
+      p_to: f.to,
+      p_limit: pageSize,
+      p_offset: (f.page - 1) * pageSize,
+    }),
+  ])
+  type Row = TxLike & { total_count: number | string; total_income: number | string; total_expense: number | string }
+  const data = check(res, 'los movimientos') as Row[]
+  const accountById = new Map(accounts.map((a) => [a.id, a]))
+  const categoryById = new Map(categories.map((c) => [c.id, c]))
+  const first = data[0]
+  return {
+    rows: data.map((t) => toView(t, accountById, categoryById)),
+    // Una página fuera de rango devuelve 0 filas: el recuento real no está disponible (se trata como 0)
+    total: first ? Number(first.total_count) : 0,
+    incomeCents: first ? decimalToCents(first.total_income) : 0,
+    expenseCents: first ? decimalToCents(first.total_expense) : 0,
+  }
+}
+
+export interface TransferDetail {
+  id: string
+  fromAccountId: string
+  toAccountId: string
+  amountCents: number
+  occurredOn: string
+  notes: string | null
+}
+
+export interface TransactionDetail {
+  tx: TransactionView
+  transfer: TransferDetail | null
+}
+
+/** Un movimiento (RLS: solo si es tuyo) y, si es una pata de traspaso, el traspaso completo. */
+export async function loadTransactionDetail(id: string): Promise<TransactionDetail | null> {
+  const supabase = await createSupabaseServerClient()
+  const [{ accounts, categories }, res] = await Promise.all([
+    loadReference(),
+    supabase.from('transactions').select(TX_COLUMNS).eq('id', id).maybeSingle(),
+  ])
+  if (res.error || !res.data) return null
+  const row = res.data as TransactionRow
+  const accountById = new Map(accounts.map((a) => [a.id, a]))
+  const categoryById = new Map(categories.map((c) => [c.id, c]))
+  const tx = toView(row, accountById, categoryById)
+
+  let transfer: TransferDetail | null = null
+  if (row.transfer_id) {
+    const tr = await supabase
+      .from('transfers')
+      .select('id, from_account_id, to_account_id, amount, occurred_on, notes')
+      .eq('id', row.transfer_id)
+      .maybeSingle()
+    if (tr.data) {
+      const t = tr.data as TransferRow
+      transfer = {
+        id: t.id,
+        fromAccountId: t.from_account_id,
+        toAccountId: t.to_account_id,
+        amountCents: decimalToCents(t.amount),
+        occurredOn: t.occurred_on,
+        notes: t.notes,
+      }
     }
-  })
+  }
+  return { tx, transfer }
+}
+
+/** Ingresos y gastos realizados de una cuenta en un rango (reutiliza la misma RPC que Actividad). */
+export async function loadAccountPeriodTotals(accountId: string, from: string, to: string) {
+  const r = await searchTransactions({ ...EMPTY_FILTERS, account: accountId, from, to }, 1)
+  return { incomeCents: r.incomeCents, expenseCents: r.expenseCents, count: r.total }
 }
 
 export const loadProfileAndPreferences = cache(async () => {

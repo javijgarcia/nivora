@@ -52,6 +52,7 @@ export interface TransactionRow {
   amount: number
   description: string
   notes: string | null
+  tags: string[]
   occurred_on: string
   transfer_id: string | null
   transfer_direction: 'in' | 'out' | null
@@ -69,4 +70,13 @@ export interface ProfileRow {
   timezone: string
   locale: string
   currency: string
+}
+
+export interface TransferRow {
+  id: string
+  from_account_id: string
+  to_account_id: string
+  amount: number
+  occurred_on: string
+  notes: string | null
 }

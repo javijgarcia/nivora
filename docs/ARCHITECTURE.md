@@ -1,4 +1,4 @@
-# NIVORA · Arquitectura (Fase 1)
+# NIVORA · Arquitectura (Fases 1–2)
 
 ## 1. Stack
 
@@ -41,6 +41,18 @@ Reglas que la base de datos hace cumplir (no la interfaz):
 
 Tablas de fases posteriores (recurrentes, importación, inversiones, deudas, presupuestos, objetivos, snapshots…) se crearán como migraciones nuevas en su fase.
 
+### Fase 2 · migración `20261220000002_basic_finance.sql` (aditiva)
+
+- `transactions.tags text[]` (≤10 etiquetas de 1–30 caracteres, comprobado por `tags_valid()` en la BD).
+- Triggers de integridad: el **tipo** de una categoría no cambia; un solo nivel de subcategorías; la subcategoría es del mismo tipo que su padre; la categoría de un movimiento debe ser de su mismo tipo (gasto/ingreso). Se imponen en la BD, no solo en la interfaz.
+- `search_transactions(...)`: búsqueda (descripción + notas + etiquetas, literal: `%` y `_` no son comodines), filtros (tipo, cuenta, categoría **incluyendo subcategorías**, estado, rango) y paginación en **una consulta**; devuelve también recuento e ingresos/gastos del conjunto filtrado completo (solo movimientos *realizados*; los traspasos nunca son ingreso ni gasto). `SECURITY INVOKER` → RLS aplica.
+- `update_transfer(...)`: edita cabecera y las dos patas atómicamente.
+- Borrados: un traspaso se borra por su cabecera (cascada a las dos patas); borrar una categoría deja sus movimientos «sin categoría»; las cuentas con historial no se borran, se **archivan**.
+
+**Frontend:** el estado de búsqueda/filtros vive en la URL (`/activity?q=&type=&account=&category=&status=&from=&to=&page=`), validado por `lib/activity-filters.ts` (todo lo desconocido se descarta). Las ediciones, duplicados y borrados son *server actions* sobre formularios nativos (funcionan sin depender de JS en el cliente) con confirmación en dos pasos para lo destructivo.
+
+**Offline (ampliado):** el outbox es una unión `transaction | transfer`. Los traspasos se guardan sin conexión y se envían con la RPC idempotente `create_transfer` (mismo id → no duplica). Editar y borrar requieren conexión (decisión consciente: resolver conflictos de edición entre dispositivos queda fuera de alcance).
+
 ## 3. Flujo offline (lo que pediste)
 
 ```
@@ -73,18 +85,20 @@ Tablas de fases posteriores (recurrentes, importación, inversiones, deudas, pre
 
 Tokens CSS en `globals.css`; los textos de color se ajustan donde la paleta base no llega a 4.5:1 (p. ej. texto de gasto en claro `#B93C3C`, no el coral puro). El texto sobre colores elegidos por el usuario (cuentas, categorías) se calcula por contraste (`lib/color.ts`, con test). Zonas seguras de iOS con `env(safe-area-inset-*)`; `viewport-fit=cover`; campos a 16 px para evitar el zoom de iOS; objetivos táctiles ≥ 44 px; `prefers-reduced-motion` respetado.
 
-## 6. Pruebas (79 + 57)
+## 6. Pruebas (132 + 112)
 
 | Suite | Qué demuestra |
 |---|---|
+| `tests/db/phase2` (25) | La migración 2 **sobre una base con datos de la Fase 1**; etiquetas; jerarquía y tipo de categorías; categoría↔tipo; búsqueda (mayúsculas, notas, etiquetas, `%`/`_` literales, filtros, padre+hijas, totales solo *posted*, paginación con totales globales, límites, RLS, `anon`); `update_transfer` (conciliación, atomicidad, ajeno); archivar/borrar cuentas |
 | `tests/db` (18) | Alta de usuario; **RLS**: un usuario no ve/edita/borra lo ajeno; FK compuestas; `anon` sin acceso; saldos conciliados; traspasos atómicos e idempotentes; restricciones; precisión decimal |
 | `tests/unit/money` | Parseo de importes en formato español/inglés, céntimos exactos, sin errores de coma flotante |
 | `tests/unit/outbox-sync` (17) | Guardar offline, validar, orden, reintentos, idempotencia, errores permanentes vs. transitorios, aislamiento por usuario, borrado al salir |
 | `tests/unit/dates`, `color` | Zonas horarias, fechas válidas, anti open-redirect, contraste AA |
-| `npm run test:e2e` (57) | App real en Chromium/iPhone: rutas protegidas, saldos, ocultar saldos, registro online, **registro sin red + persistencia + sincronización**, qué cachea el SW, cabeceras, cuentas, tema, cierre de sesión |
+| `tests/unit/activity-filters`, `schemas` | Parseo defensivo de la URL, rangos rápidos (bisiesto, cambio de año), etiquetas, esquemas de traspaso/categoría |
+| `npm run test:e2e` (112) | App real en Chromium/iPhone: rutas protegidas, saldos, ocultar saldos, registro online, **registro sin red + persistencia + sincronización**, qué cachea el SW, cabeceras, cuentas, tema, cierre de sesión |
 
 **Qué NO cubren:** Safari/iOS reales, un proyecto Supabase real (el e2e usa un simulador; RLS se prueba aparte con Postgres real), el despliegue en Vercel.
 
 ## 7. Hoja de ruta
 
-Fase 2 finanzas básicas (editar/borrar, transferencias, filtros/búsqueda, categorías) → 3 dashboard (patrimonio neto, gráficas, personalización) → 4 importación CSV/Excel → 5 recurrentes, calendario, presupuestos, objetivos → 6 deudas e inversiones (acciones, cripto, fondos manuales) → 7 informes, exportación, copias → 8 lanzamiento.
+✅ Fase 2 finanzas básicas → 3 dashboard (patrimonio neto, gráficas, personalización) → 4 importación CSV/Excel → 5 recurrentes, calendario, presupuestos, objetivos → 6 deudas e inversiones (acciones, cripto, fondos manuales) → 7 informes, exportación, copias → 8 lanzamiento.

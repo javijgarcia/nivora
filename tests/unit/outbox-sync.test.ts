@@ -39,6 +39,7 @@ function fakeClient(script: (n: number, row: Record<string, unknown>) => Outcome
         return out
       },
     }),
+    rpc: async () => ({ error: null, status: 200 }),
   }
   return { client, stored, calls: () => calls }
 }
@@ -234,5 +235,91 @@ describe('datos de referencia y cierre de sesión', () => {
     expect(await db.outbox.count()).toBe(0)
     expect(await db.meta.count()).toBe(0)
     expect((await loadReferenceData()).userId).toBeNull()
+  })
+})
+
+describe('traspasos y etiquetas en el outbox (Fase 2)', () => {
+  const B = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+  const transfer = (o: Record<string, unknown> = {}) => ({
+    id: crypto.randomUUID(),
+    fromAccountId: ACCOUNT,
+    toAccountId: B,
+    amountCents: 10000,
+    occurredOn: '2026-12-10',
+    description: 'Ahorro',
+    notes: null,
+    ...o,
+  })
+
+  it('un traspaso se guarda sin conexión y se envía con la RPC create_transfer (importe como texto exacto)', async () => {
+    const { enqueueTransfer } = await import('@/lib/offline/outbox')
+    await enqueueTransfer(USER, transfer({ amountCents: 1234 }))
+    const calls: Array<{ fn: string; args: Record<string, unknown> }> = []
+    const client: SyncClient = {
+      from: () => ({ upsert: async () => ({ error: null }) }),
+      rpc: async (fn, args) => {
+        calls.push({ fn, args })
+        return { error: null, status: 200 }
+      },
+    }
+    const r = await flushOutbox(client, USER)
+    expect(r.synced).toBe(1)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.fn).toBe('create_transfer')
+    expect(calls[0]!.args).toMatchObject({ p_amount: '12.34', p_from_account_id: ACCOUNT, p_to_account_id: B })
+    expect(await countOutbox(USER)).toEqual({ pending: 0, failed: 0 })
+  })
+
+  it('rechaza traspasos entre la misma cuenta antes de guardarlos', async () => {
+    const { enqueueTransfer } = await import('@/lib/offline/outbox')
+    await expect(enqueueTransfer(USER, transfer({ toAccountId: ACCOUNT }))).rejects.toThrow()
+    expect(await countOutbox(USER)).toEqual({ pending: 0, failed: 0 })
+  })
+
+  it('un fallo de red en un traspaso lo conserva y para la cola; un rechazo del servidor lo marca como fallido', async () => {
+    const { enqueueTransfer } = await import('@/lib/offline/outbox')
+    await enqueueTransfer(USER, transfer())
+    const net: SyncClient = {
+      from: () => ({ upsert: async () => ({ error: null }) }),
+      rpc: async () => ({ error: { message: 'Failed to fetch' }, status: 0 }),
+    }
+    const r1 = await flushOutbox(net, USER)
+    expect(r1).toMatchObject({ synced: 0, stopped: true, stopReason: 'network' })
+    expect(await countOutbox(USER)).toEqual({ pending: 1, failed: 0 })
+
+    const rejected: SyncClient = {
+      from: () => ({ upsert: async () => ({ error: null }) }),
+      rpc: async () => ({ error: { message: 'violates foreign key', code: '23503' }, status: 409 }),
+    }
+    const r2 = await flushOutbox(rejected, USER)
+    expect(r2.failed).toBe(1)
+    expect(await countOutbox(USER)).toEqual({ pending: 0, failed: 1 })
+  })
+
+  it('el orden de envío se respeta entre movimientos y traspasos mezclados', async () => {
+    const { enqueueTransfer } = await import('@/lib/offline/outbox')
+    await enqueueTransaction(USER, tx({ description: 'primero' }))
+    await new Promise((r) => setTimeout(r, 3))
+    await enqueueTransfer(USER, transfer({ description: 'segundo' }))
+    const order: string[] = []
+    const client: SyncClient = {
+      from: () => ({ upsert: async (row) => (order.push(String(row.description)), { error: null }) }),
+      rpc: async (_fn, args) => (order.push(String(args.p_description)), { error: null }),
+    }
+    await flushOutbox(client, USER)
+    expect(order).toEqual(['primero', 'segundo'])
+  })
+
+  it('un movimiento antiguo sin etiquetas se envía con tags vacías', async () => {
+    const { getDb } = await import('@/lib/offline/db')
+    const old = tx()
+    await getDb().outbox.put({ id: old.id, user_id: USER, kind: 'transaction', payload: old as never, status: 'pending', attempts: 0, created_at: Date.now() })
+    let sent: Record<string, unknown> = {}
+    const client: SyncClient = {
+      from: () => ({ upsert: async (row) => ((sent = row), { error: null }) }),
+      rpc: async () => ({ error: null }),
+    }
+    await flushOutbox(client, USER)
+    expect(sent.tags).toEqual([])
   })
 })

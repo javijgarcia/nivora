@@ -4,7 +4,7 @@
 
 Aplicación de finanzas personales (PWA) con Next.js 16, Supabase y Vercel. Pensada para instalarse en el iPhone y **registrar movimientos aunque no haya internet**.
 
-**Estado: Fase 1 — Fundación (v0.1).** Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para el diseño completo y [docs/SETUP.md](docs/SETUP.md) para ponerla en marcha.
+**Estado: Fase 2 — Finanzas básicas (v0.2).** Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para el diseño completo y [docs/SETUP.md](docs/SETUP.md) para ponerla en marcha.
 
 ## Qué incluye la Fase 1
 
@@ -20,7 +20,18 @@ Aplicación de finanzas personales (PWA) con Next.js 16, Supabase y Vercel. Pens
 | Inicio con saldo total, cuentas y últimos movimientos (datos reales) · ocultar saldos con el ojo | ✅ |
 | Calendario, Patrimonio avanzado | ⏳ pantallas honestas "disponible en la Fase N", sin datos falsos |
 
-Editar/borrar movimientos, transferencias en la interfaz, filtros y búsqueda llegan en la **Fase 2** (la base de datos ya los soporta).
+## Qué añade la Fase 2
+
+| Área | Estado |
+|---|---|
+| Historial: búsqueda (descripción, notas, etiquetas), filtros (tipo, cuenta, categoría, estado, fechas), rangos rápidos, paginación y totales del filtro | ✅ |
+| Detalle de movimiento: editar, duplicar, borrar (con confirmación), marcar pendiente/realizado, etiquetas, notas | ✅ |
+| Traspasos entre cuentas (crear **también sin conexión**, editar, borrar) | ✅ |
+| Subcategorías en el registro rápido y en filtros | ✅ |
+| Cuentas: editar, archivar/restaurar, borrar si están vacías, ficha con ingresos/gastos del mes | ✅ |
+| Categorías: crear, editar, icono y color, reordenar, archivar, borrar (los movimientos se conservan) | ✅ |
+
+Actualizar desde la Fase 1: ejecuta antes la migración `20261220000002_basic_finance.sql` (ver docs/SETUP.md §1b).
 
 ## Puesta en marcha rápida
 
@@ -62,4 +73,3 @@ public/sw.js           service worker
 tests/                 db/ (RLS) · unit/
 scripts/               e2e, mock de Supabase, generador de iconos
 ```
-"# nivora" 

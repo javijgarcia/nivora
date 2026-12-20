@@ -20,6 +20,8 @@ function createState() {
     cat('Nómina', 'income', 'briefcase', '#238B70', 10),
     cat('Otros ingresos', 'income', 'tag', '#7A8F96', 60),
   ]
+  const supermercado = { id: uuid(), parent_id: categories[0].id, name: 'Supermercado', kind: 'expense', icon: 'shopping-basket', color: '#238B70', sort_order: 0, is_archived: false }
+  categories.push(supermercado)
   const acc = (id, name, type, icon, color, initial) => ({
     id, name, type, institution: null, icon, color, initial_balance: initial, initial_balance_date: '2026-01-01',
     currency: 'EUR', is_archived: false, include_in_net_worth: true, sort_order: 0, created_at: new Date().toISOString(),
@@ -31,10 +33,11 @@ function createState() {
     accounts: [acc(bbva, 'BBVA Nómina', 'checking', 'landmark', '#238B70', 1000.5), acc(cash, 'Efectivo', 'cash', 'banknote', '#D98A4B', 50)],
     categories,
     transactions: [
-      { id: uuid(), account_id: bbva, category_id: categories[4].id, type: 'income', status: 'posted', amount: 1500, description: 'Nómina noviembre', notes: null, occurred_on: '2026-12-01', transfer_id: null, transfer_direction: null, created_at: '2026-12-01T08:00:00Z' },
-      { id: uuid(), account_id: bbva, category_id: categories[0].id, type: 'expense', status: 'posted', amount: 45.3, description: 'Mercadona', notes: null, occurred_on: '2026-12-09', transfer_id: null, transfer_direction: null, created_at: '2026-12-09T18:00:00Z' },
-      { id: uuid(), account_id: cash, category_id: categories[3].id, type: 'expense', status: 'posted', amount: 12.8, description: 'Menú del día', notes: null, occurred_on: '2026-12-10', transfer_id: null, transfer_direction: null, created_at: '2026-12-10T13:30:00Z' },
+      { id: uuid(), account_id: bbva, category_id: categories[4].id, type: 'income', status: 'posted', amount: 1500, description: 'Nómina noviembre', notes: null, tags: [], occurred_on: '2026-12-01', transfer_id: null, transfer_direction: null, created_at: '2026-12-01T08:00:00Z' },
+      { id: uuid(), account_id: bbva, category_id: categories[0].id, type: 'expense', status: 'posted', amount: 45.3, description: 'Mercadona', notes: 'compra grande', tags: ['compra'], occurred_on: '2026-12-09', transfer_id: null, transfer_direction: null, created_at: '2026-12-09T18:00:00Z' },
+      { id: uuid(), account_id: cash, category_id: categories[3].id, type: 'expense', status: 'posted', amount: 12.8, description: 'Menú del día', notes: null, tags: [], occurred_on: '2026-12-10', transfer_id: null, transfer_direction: null, created_at: '2026-12-10T13:30:00Z' },
     ],
+    transfers: [],
     received: [], // POST de movimientos recibidos (para verificar sincronización)
     log: [],
   }
@@ -47,6 +50,27 @@ function balances(state) {
       .reduce((s, t) => s + (t.type === 'income' ? t.amount : t.type === 'expense' ? -t.amount : t.transfer_direction === 'in' ? t.amount : -t.amount), 0)
     return { account_id: a.id, currency: a.currency, balance: Math.round((a.initial_balance + sum) * 100) / 100 }
   })
+}
+
+/** Réplica en JS de la RPC search_transactions (misma semántica que la SQL; la SQL real se prueba en tests/db). */
+function searchTransactions(state, a) {
+  const q = (a.p_q || '').trim().toLowerCase()
+  const childIds = a.p_category_id ? state.categories.filter((c) => c.parent_id === a.p_category_id).map((c) => c.id) : []
+  const filtered = state.transactions.filter((t) => {
+    if (q && !`${t.description} ${t.notes || ''} ${(t.tags || []).join(' ')}`.toLowerCase().includes(q)) return false
+    if (a.p_type && t.type !== a.p_type) return false
+    if (a.p_account_id && t.account_id !== a.p_account_id) return false
+    if (a.p_status && t.status !== a.p_status) return false
+    if (a.p_from && t.occurred_on < a.p_from) return false
+    if (a.p_to && t.occurred_on > a.p_to) return false
+    if (a.p_category_id && t.category_id !== a.p_category_id && !childIds.includes(t.category_id)) return false
+    return true
+  }).sort((x, y) => (y.occurred_on + y.created_at).localeCompare(x.occurred_on + x.created_at))
+  const posted = filtered.filter((t) => t.status === 'posted')
+  const sum = (type) => Math.round(posted.filter((t) => t.type === type).reduce((s, t) => s + t.amount, 0) * 100) / 100
+  const limit = Math.max(1, Math.min(a.p_limit ?? 40, 200))
+  const offset = Math.max(0, a.p_offset ?? 0)
+  return filtered.slice(offset, offset + limit).map((t) => ({ ...t, total_count: filtered.length, total_income: sum('income'), total_expense: sum('expense') }))
 }
 
 function startMock(port = 54321) {
@@ -87,48 +111,131 @@ function startMock(port = 54321) {
 
     // ---- PostgREST ----
     if (p.startsWith('/rest/v1/')) {
-      const table = p.slice('/rest/v1/'.length)
+      const name = p.slice('/rest/v1/'.length)
+      const prefer = req.headers.prefer || ''
       const wantsObject = (req.headers.accept || '').includes('pgrst.object')
-      const reply = (rows) => (wantsObject ? (rows[0] ? json(200, rows[0]) : json(406, { code: 'PGRST116', message: 'no rows' })) : json(200, rows))
+      const wantsRows = prefer.includes('return=representation')
+      const reply = (rows, code = 200) => (wantsObject ? (rows[0] ? json(code, rows[0]) : json(406, { code: 'PGRST116', message: 'no rows' })) : json(code, rows))
+      const err = (code, message, status = 400) => json(status, { code, message, details: null, hint: null })
+
+      // ---- RPC ----
+      if (name.startsWith('rpc/')) {
+        const fn = name.slice(4)
+        const a = JSON.parse(raw || '{}')
+        state.rpcLog = state.rpcLog || []
+        state.rpcLog.push({ fn, args: a })
+        if (fn === 'search_transactions') return json(200, searchTransactions(state, a))
+        if (fn === 'create_transfer') {
+          if (a.p_from_account_id === a.p_to_account_id) return err('23514', 'check violation')
+          if (state.transfers.some((t) => t.id === a.p_id)) return json(200, a.p_id)
+          state.transfers.push({ id: a.p_id, from_account_id: a.p_from_account_id, to_account_id: a.p_to_account_id, amount: Number(a.p_amount), occurred_on: a.p_occurred_on, notes: a.p_notes ?? null })
+          const base = { category_id: null, type: 'transfer', status: 'posted', amount: Number(a.p_amount), description: a.p_description || '', notes: null, tags: [], occurred_on: a.p_occurred_on, transfer_id: a.p_id, created_at: new Date().toISOString() }
+          state.transactions.push({ ...base, id: uuid(), account_id: a.p_from_account_id, transfer_direction: 'out' })
+          state.transactions.push({ ...base, id: uuid(), account_id: a.p_to_account_id, transfer_direction: 'in' })
+          return json(200, a.p_id)
+        }
+        if (fn === 'update_transfer') {
+          const t = state.transfers.find((x) => x.id === a.p_id)
+          if (!t) return err('P0002', 'transfer not found', 404)
+          if (a.p_from_account_id === a.p_to_account_id) return err('23514', 'check violation')
+          Object.assign(t, { from_account_id: a.p_from_account_id, to_account_id: a.p_to_account_id, amount: Number(a.p_amount), occurred_on: a.p_occurred_on, notes: a.p_notes ?? null })
+          for (const l of state.transactions.filter((x) => x.transfer_id === a.p_id)) {
+            l.account_id = l.transfer_direction === 'out' ? a.p_from_account_id : a.p_to_account_id
+            l.amount = Number(a.p_amount); l.occurred_on = a.p_occurred_on; l.description = a.p_description || ''
+          }
+          res.writeHead(204); return res.end()
+        }
+        return err('42883', 'unknown function ' + fn, 404)
+      }
+
+      const tables = { accounts: state.accounts, categories: state.categories, transactions: state.transactions, transfers: state.transfers, profiles: [state.profile], user_preferences: [state.preferences] }
+      if (name === 'account_balances') return reply(balances(state))
+      const rows = tables[name]
+      if (!rows) return json(404, { message: 'unknown table ' + name })
+
+      const reserved = new Set(['select', 'order', 'limit', 'offset', 'columns', 'on_conflict', 'user_id']) // el mock es de un solo usuario
+      const matches = (row) => {
+        for (const [k, v] of url.searchParams) {
+          if (reserved.has(k)) continue
+          const dot = v.indexOf('.')
+          const op = v.slice(0, dot), val = v.slice(dot + 1)
+          const cur = row[k]
+          if (op === 'eq' && String(cur) !== val) return false
+          if (op === 'neq' && String(cur) === val) return false
+          if (op === 'is' && !(val === 'null' ? cur === null || cur === undefined : String(cur) === val)) return false
+        }
+        return true
+      }
 
       if (req.method === 'GET') {
-        if (table === 'accounts') return reply(state.accounts)
-        if (table === 'categories') return reply(state.categories)
-        if (table === 'account_balances') return reply(balances(state))
-        if (table === 'profiles') return reply([state.profile])
-        if (table === 'user_preferences') return reply([state.preferences])
-        if (table === 'transactions') {
-          const limit = Number(url.searchParams.get('limit') || 1000)
-          const rows = [...state.transactions].sort((a, b) => (b.occurred_on + b.created_at).localeCompare(a.occurred_on + a.created_at))
-          return reply(rows.slice(0, limit))
+        let out = rows.filter(matches)
+        const order = url.searchParams.get('order')
+        if (order) {
+          const keys = order.split(',').map((o) => { const [c, d] = o.split('.'); return [c, d === 'desc' ? -1 : 1] })
+          out = [...out].sort((x, y) => { for (const [c, d] of keys) { const xv = x[c] ?? '', yv = y[c] ?? ''; if (xv < yv) return -d; if (xv > yv) return d } return 0 })
         }
-        return json(404, { message: 'unknown table ' + table })
+        const limit = url.searchParams.get('limit')
+        if (limit) out = out.slice(0, Number(limit))
+        return reply(out)
       }
 
       if (req.method === 'POST') {
-        const rows = [].concat(JSON.parse(raw || '[]'))
-        if (table === 'transactions') {
-          const ignore = (req.headers.prefer || '').includes('ignore-duplicates')
-          for (const r of rows) {
+        const inserts = [].concat(JSON.parse(raw || '[]'))
+        const created = []
+        const ignore = prefer.includes('ignore-duplicates')
+        for (const r of inserts) {
+          if (name === 'transactions') {
             state.received.push(r)
             if (state.transactions.some((t) => t.id === r.id)) {
-              if (!ignore) return json(409, { code: '23505', message: 'duplicate key' })
+              if (!ignore) return err('23505', 'duplicate key', 409)
               continue
             }
-            state.transactions.push({ notes: null, transfer_id: null, transfer_direction: null, ...r, amount: Number(r.amount), created_at: new Date().toISOString() })
-          }
-          res.writeHead(201); return res.end()
+            const row = { notes: null, tags: [], transfer_id: null, transfer_direction: null, ...r, amount: Number(r.amount), created_at: new Date().toISOString() }
+            const cat = row.category_id && state.categories.find((c) => c.id === row.category_id)
+            if (cat && cat.kind !== row.type) return err('23514', 'category kind does not match transaction type', 400)
+            state.transactions.push(row); created.push(row)
+          } else if (name === 'accounts') {
+            const row = { id: uuid(), is_archived: false, include_in_net_worth: true, sort_order: 0, created_at: new Date().toISOString(), ...r, initial_balance: Number(r.initial_balance) }
+            state.accounts.push(row); created.push(row)
+          } else if (name === 'categories') {
+            if (state.categories.some((c) => c.kind === r.kind && (c.parent_id ?? null) === (r.parent_id ?? null) && c.name.toLowerCase() === String(r.name).toLowerCase())) return err('23505', 'duplicate key', 409)
+            const row = { id: uuid(), parent_id: null, is_archived: false, sort_order: 0, ...r }
+            state.categories.push(row); created.push(row)
+          } else return json(404, { message: 'cannot insert into ' + name })
         }
-        if (table === 'accounts') {
-          for (const r of rows) state.accounts.push({ id: uuid(), is_archived: false, include_in_net_worth: true, sort_order: 0, created_at: new Date().toISOString(), ...r, initial_balance: Number(r.initial_balance) })
-          res.writeHead(201); return res.end()
-        }
+        if (wantsRows) return reply(created, 201)
+        res.writeHead(201); return res.end()
       }
 
       if (req.method === 'PATCH') {
         const data = JSON.parse(raw || '{}')
-        if (table === 'user_preferences') Object.assign(state.preferences, data)
-        if (table === 'profiles') Object.assign(state.profile, data)
+        const targets = rows.filter(matches)
+        if (name === 'transactions' && 'category_id' in data) {
+          // reproduce el trigger de coherencia categoría ↔ tipo
+          for (const t of targets) {
+            const cat = data.category_id && state.categories.find((c) => c.id === data.category_id)
+            if (cat && cat.kind !== (data.type ?? t.type)) return err('23514', 'category kind does not match transaction type', 400)
+          }
+        }
+        for (const t of targets) Object.assign(t, name === 'transactions' && 'amount' in data ? { ...data, amount: Number(data.amount) } : name === 'accounts' && 'initial_balance' in data ? { ...data, initial_balance: Number(data.initial_balance) } : data)
+        if (wantsRows) return reply(targets)
+        res.writeHead(204); return res.end()
+      }
+
+      if (req.method === 'DELETE') {
+        const targets = rows.filter(matches)
+        if (name === 'accounts' && targets.some((a) => state.transactions.some((t) => t.account_id === a.id))) return err('23503', 'foreign key violation', 409)
+        for (const t of targets) {
+          const i = rows.indexOf(t); if (i >= 0) rows.splice(i, 1)
+          if (name === 'transfers') state.transactions = state.transactions.filter((x) => x.transfer_id !== t.id)
+          if (name === 'categories') {
+            for (const x of state.transactions) if (x.category_id === t.id) x.category_id = null
+            for (const child of state.categories.filter((c) => c.parent_id === t.id)) { for (const x of state.transactions) if (x.category_id === child.id) x.category_id = null }
+            state.categories = state.categories.filter((c) => c.parent_id !== t.id)
+          }
+        }
+        if (name === 'transfers' || name === 'categories') { tables.transactions = state.transactions }
+        if (wantsRows) return reply(targets)
         res.writeHead(204); return res.end()
       }
     }

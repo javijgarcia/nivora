@@ -2,13 +2,17 @@ import { centsToDecimalString } from '@/lib/money'
 import { getDb, type OutboxItem } from './db'
 
 /** Subconjunto mínimo del cliente de Supabase que necesitamos (facilita los tests). */
+type SyncOutcome = { error: { message: string; code?: string } | null; status?: number }
+
 export interface SyncClient {
   from(table: 'transactions'): {
     upsert(
       values: Record<string, unknown>,
       options: { onConflict: string; ignoreDuplicates: boolean },
-    ): PromiseLike<{ error: { message: string; code?: string } | null; status?: number }>
+    ): PromiseLike<SyncOutcome>
   }
+  /** Para los traspasos: create_transfer es atómica e idempotente (mismo id → no duplica). */
+  rpc(fn: 'create_transfer', args: Record<string, unknown>): PromiseLike<SyncOutcome>
 }
 
 export type FailureKind = 'network' | 'auth' | 'server' | 'permanent'
@@ -25,7 +29,7 @@ export function classifyError(error: { message: string; code?: string }, status?
   return 'permanent'
 }
 
-export function toInsertRow(item: OutboxItem): Record<string, unknown> {
+export function toInsertRow(item: Extract<OutboxItem, { kind: 'transaction' }>): Record<string, unknown> {
   const p = item.payload
   return {
     id: p.id,
@@ -36,8 +40,22 @@ export function toInsertRow(item: OutboxItem): Record<string, unknown> {
     amount: centsToDecimalString(p.amountCents), // string → numeric exacto, sin flotantes
     description: p.description,
     notes: p.notes,
+    tags: p.tags ?? [],
     occurred_on: p.occurredOn,
     // user_id no se envía: lo fija la BD con auth.uid() y RLS lo comprueba
+  }
+}
+
+export function toTransferArgs(item: Extract<OutboxItem, { kind: 'transfer' }>): Record<string, unknown> {
+  const p = item.payload
+  return {
+    p_id: p.id,
+    p_from_account_id: p.fromAccountId,
+    p_to_account_id: p.toAccountId,
+    p_amount: centsToDecimalString(p.amountCents),
+    p_occurred_on: p.occurredOn,
+    p_description: p.description,
+    p_notes: p.notes,
   }
 }
 
@@ -75,9 +93,12 @@ async function doFlush(client: SyncClient, userId: string): Promise<FlushResult>
   for (const item of items) {
     let outcome: { error: { message: string; code?: string } | null; status?: number }
     try {
-      outcome = await client
-        .from('transactions')
-        .upsert(toInsertRow(item), { onConflict: 'id', ignoreDuplicates: true })
+      outcome =
+        item.kind === 'transfer'
+          ? await client.rpc('create_transfer', toTransferArgs(item))
+          : await client
+              .from('transactions')
+              .upsert(toInsertRow(item), { onConflict: 'id', ignoreDuplicates: true })
     } catch (e) {
       outcome = { error: { message: e instanceof Error ? e.message : 'network error' }, status: 0 }
     }

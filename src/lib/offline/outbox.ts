@@ -1,4 +1,9 @@
-import { quickTransactionSchema, type QuickTransactionInput } from '@/schemas/transaction'
+import {
+  quickTransactionSchema,
+  transferSchema,
+  type QuickTransactionInput,
+  type TransferInput,
+} from '@/schemas/transaction'
 import { getDb, type OutboxItem } from './db'
 
 /** Valida y guarda el movimiento en el dispositivo. Siempre funciona, haya o no conexión. */
@@ -14,6 +19,22 @@ export async function enqueueTransaction(userId: string, input: QuickTransaction
     created_at: Date.now(),
   }
   // put (no add): si el usuario pulsa dos veces con el mismo id, no se duplica
+  await getDb().outbox.put(item)
+  return item
+}
+
+/** Guarda un traspaso en el dispositivo (válido sin conexión). */
+export async function enqueueTransfer(userId: string, input: TransferInput): Promise<OutboxItem> {
+  const payload = transferSchema.parse(input)
+  const item: OutboxItem = {
+    id: payload.id,
+    user_id: userId,
+    kind: 'transfer',
+    payload,
+    status: 'pending',
+    attempts: 0,
+    created_at: Date.now(),
+  }
   await getDb().outbox.put(item)
   return item
 }

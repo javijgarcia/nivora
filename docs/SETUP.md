@@ -21,6 +21,10 @@ Todo con planes gratuitos. Tiempo estimado: 20–30 min.
    - La clave pública: **publishable key** (`sb_publishable_…`) o, en proyectos antiguos, `anon`.
    - ⚠️ **No uses nunca la `service_role` / secret key** en esta app: no la necesita y daría acceso total a tus datos.
 
+### 1b. Actualizar a la Fase 2 (si ya tienes la Fase 1 funcionando)
+
+*SQL Editor → New query* → pega `supabase/migrations/20261220000002_basic_finance.sql` → **Run**. Es aditiva: no toca tus datos. Aplícala **antes** de desplegar la nueva versión en Vercel (si no, Actividad fallará porque no existirá `search_transactions`). Orden: 1) migración, 2) subir código y desplegar.
+
 ## 2. Variables de entorno
 
 ```bash

@@ -1,4 +1,7 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
+import { ChevronRight, Tags } from 'lucide-react'
+import { Card } from '@/components/ui/card'
 import { Page, PageHeader } from '@/components/layout/page-header'
 import {
   AccountPanel,
@@ -21,11 +24,21 @@ export default async function SettingsPage() {
       <PageHeader title="Configuración" />
       <div className="space-y-4">
         <ProfilePanel displayName={profile.display_name ?? ''} email={user?.email ?? ''} />
+        <Link href="/categories" className="block">
+          <Card className="flex min-h-14 items-center gap-3">
+            <Tags className="size-5 text-muted" aria-hidden="true" />
+            <span className="flex-1">
+              <span className="block font-semibold">Categorías</span>
+              <span className="block text-sm text-muted">Crea, ordena y personaliza</span>
+            </span>
+            <ChevronRight className="size-5 text-muted" aria-hidden="true" />
+          </Card>
+        </Link>
         <AppearancePanel initialTheme={preferences.theme} />
         <PrivacyPanel initialAutoHide={preferences.auto_hide_on_open} />
         <OfflinePanel />
         <AccountPanel userId={user!.id} />
-        <p className="pb-2 text-center text-xs text-muted">NIVORA v0.1 · Fase 1 · Tu dinero. Tu visión. Tu control.</p>
+        <p className="pb-2 text-center text-xs text-muted">NIVORA v0.2 · Fase 2 · Tu dinero. Tu visión. Tu control.</p>
       </div>
     </Page>
   )

@@ -34,7 +34,7 @@ export default async function AddPage() {
             accounts={active.map((a) => ({ id: a.id, name: a.name, initial_balance_date: a.initial_balance_date }))}
             categories={categories
               .filter((c) => !c.is_archived)
-              .map((c) => ({ id: c.id, name: c.name, kind: c.kind, icon: c.icon, color: c.color }))}
+              .map((c) => ({ id: c.id, name: c.name, kind: c.kind, icon: c.icon, color: c.color, parent_id: c.parent_id }))}
             timeZone={profile.timezone}
           />
         </>

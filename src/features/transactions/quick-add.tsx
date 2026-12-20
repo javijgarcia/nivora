@@ -1,18 +1,18 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, CloudOff, Plus } from 'lucide-react'
-import { CategoryIcon } from '@/components/icons'
+import { CategoryPicker } from '@/components/category-picker'
 import { Button } from '@/components/ui/button'
 import { Field, Input, Select, Textarea } from '@/components/ui/field'
 import { Notice } from '@/components/ui/card'
 import { useSync } from '@/features/offline/sync-provider'
-import { enqueueTransaction } from '@/lib/offline/outbox'
-import { readableOn } from '@/lib/color'
+import { enqueueTransaction, enqueueTransfer } from '@/lib/offline/outbox'
 import { formatDayLabel, todayISO } from '@/lib/dates'
 import { parseAmountToCents } from '@/lib/money'
+import { parseTags } from '@/lib/tags'
 import { cn, newId } from '@/lib/utils'
-import { quickTransactionSchema } from '@/schemas/transaction'
+import { quickTransactionSchema, transferSchema } from '@/schemas/transaction'
 import type { CategoryKind } from '@/types/db'
 
 export interface QuickAddAccount {
@@ -26,7 +26,10 @@ export interface QuickAddCategory {
   kind: CategoryKind
   icon: string
   color: string
+  parent_id?: string | null
 }
+
+type Mode = 'expense' | 'income' | 'transfer'
 
 const LAST_ACCOUNT_KEY = 'nivora:last-account'
 
@@ -49,7 +52,9 @@ export function QuickAdd({
   const { online, syncNow } = useSync()
   const amountRef = useRef<HTMLInputElement>(null)
 
-  const [type, setType] = useState<'expense' | 'income'>('expense')
+  const [mode, setMode] = useState<Mode>('expense')
+  const [toAccountId, setToAccountId] = useState(accounts[1]?.id ?? '')
+  const [tagsText, setTagsText] = useState('')
   const [amountText, setAmountText] = useState('')
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? '')
   const [categoryId, setCategoryId] = useState<string | null>(null)
@@ -79,7 +84,15 @@ export function QuickAdd({
   }, [accounts, accountId])
 
   // Al cambiar de tipo, la categoría elegida deja de ser válida
-  useEffect(() => setCategoryId(null), [type])
+  useEffect(() => setCategoryId(null), [mode])
+
+  // El destino de un traspaso nunca puede ser el origen
+  useEffect(() => {
+    if (accounts.length < 2) return
+    if (!accounts.some((a) => a.id === toAccountId) || toAccountId === accountId) {
+      setToAccountId(accounts.find((a) => a.id !== accountId)!.id)
+    }
+  }, [accounts, accountId, toAccountId])
 
   useEffect(() => {
     if (!flash) return
@@ -87,7 +100,6 @@ export function QuickAdd({
     return () => clearTimeout(t)
   }, [flash])
 
-  const visibleCategories = useMemo(() => categories.filter((c) => c.kind === type), [categories, type])
   const selectedAccount = accounts.find((a) => a.id === accountId)
 
   async function onSubmit(e: React.FormEvent) {
@@ -112,24 +124,49 @@ export function QuickAdd({
       return
     }
 
-    const parsed = quickTransactionSchema.safeParse({
-      id: newId(),
-      type,
-      amountCents: cents,
-      accountId,
-      categoryId,
-      description,
-      notes: notes.trim() === '' ? null : notes,
-      occurredOn: date,
-    })
-    if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? 'Revisa los datos.')
-      return
+    let save: () => Promise<unknown>
+    if (mode === 'transfer') {
+      const target = accounts.find((a) => a.id === toAccountId)
+      if (date && target && date < target.initial_balance_date) {
+        setError(`Esa fecha es anterior al saldo inicial de «${target.name}» y no contaría en su saldo.`)
+        return
+      }
+      const parsed = transferSchema.safeParse({
+        id: newId(),
+        fromAccountId: accountId,
+        toAccountId,
+        amountCents: cents,
+        occurredOn: date,
+        description,
+        notes: notes.trim() === '' ? null : notes,
+      })
+      if (!parsed.success) {
+        setError(parsed.error.issues[0]?.message ?? 'Revisa los datos.')
+        return
+      }
+      save = () => enqueueTransfer(userId, parsed.data)
+    } else {
+      const parsed = quickTransactionSchema.safeParse({
+        id: newId(),
+        type: mode,
+        amountCents: cents,
+        accountId,
+        categoryId,
+        description,
+        notes: notes.trim() === '' ? null : notes,
+        occurredOn: date,
+        tags: parseTags(tagsText),
+      })
+      if (!parsed.success) {
+        setError(parsed.error.issues[0]?.message ?? 'Revisa los datos.')
+        return
+      }
+      save = () => enqueueTransaction(userId, parsed.data)
     }
 
     setSaving(true)
     try {
-      await enqueueTransaction(userId, parsed.data)
+      await save()
       try {
         localStorage.setItem(LAST_ACCOUNT_KEY, accountId)
       } catch {
@@ -139,6 +176,7 @@ export function QuickAdd({
       setAmountText('')
       setDescription('')
       setNotes('')
+      setTagsText('')
       setCategoryId(null)
       amountRef.current?.focus()
       void syncNow() // si hay conexión, se envía al momento
@@ -158,33 +196,39 @@ export function QuickAdd({
     )
   }
 
-  const isExpense = type === 'expense'
+  const isExpense = mode !== 'income'
+  const isTransfer = mode === 'transfer'
 
   return (
     <form onSubmit={onSubmit} className="space-y-5" noValidate>
-      {/* Gasto / Ingreso */}
-      <div role="radiogroup" aria-label="Tipo de movimiento" className="grid grid-cols-2 gap-1 rounded-2xl bg-surface-2 p-1">
+      {/* Gasto / Ingreso / Traspaso */}
+      <div role="radiogroup" aria-label="Tipo de movimiento" className="grid grid-cols-3 gap-1 rounded-2xl bg-surface-2 p-1">
         {(
           [
             ['expense', 'Gasto'],
             ['income', 'Ingreso'],
+            ['transfer', 'Traspaso'],
           ] as const
         ).map(([value, label]) => (
           <button
             key={value}
             type="button"
             role="radio"
-            aria-checked={type === value}
-            onClick={() => setType(value)}
+            aria-checked={mode === value}
+            disabled={value === 'transfer' && accounts.length < 2}
+            onClick={() => setMode(value)}
             className={cn(
-              'min-h-11 rounded-xl text-base font-semibold transition',
-              type === value ? 'bg-surface text-foreground shadow-card' : 'text-muted',
+              'min-h-11 rounded-xl text-base font-semibold transition disabled:opacity-40',
+              mode === value ? 'bg-surface text-foreground shadow-card' : 'text-muted',
             )}
           >
             {label}
           </button>
         ))}
       </div>
+      {accounts.length < 2 ? (
+        <p className="-mt-3 text-xs text-muted">Para hacer un traspaso necesitas al menos dos cuentas.</p>
+      ) : null}
 
       {/* Importe */}
       <div>
@@ -204,7 +248,7 @@ export function QuickAdd({
             aria-invalid={error?.includes('importe') ? true : undefined}
             className={cn(
               'w-full min-w-0 bg-transparent text-center text-5xl font-bold tabular-nums outline-none focus-visible:outline-none placeholder:text-muted/50',
-              isExpense ? 'text-foreground' : 'text-income',
+              !isExpense ? 'text-income' : 'text-foreground',
             )}
           />
           <span className="text-3xl font-semibold text-muted" aria-hidden="true">
@@ -213,8 +257,8 @@ export function QuickAdd({
         </div>
       </div>
 
-      {/* Cuenta */}
-      <Field label="Cuenta" htmlFor="account">
+      {/* Cuentas */}
+      <Field label={isTransfer ? 'Desde' : 'Cuenta'} htmlFor="account">
         <Select id="account" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
           {accounts.map((a) => (
             <option key={a.id} value={a.id}>
@@ -223,37 +267,21 @@ export function QuickAdd({
           ))}
         </Select>
       </Field>
-
-      {/* Categorías */}
-      <fieldset>
-        <legend className="mb-2 text-sm font-medium">Categoría</legend>
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-          {visibleCategories.map((c) => {
-            const selected = categoryId === c.id
-            return (
-              <button
-                key={c.id}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => setCategoryId(selected ? null : c.id)}
-                className={cn(
-                  'flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-2xl border px-1 py-2 text-center text-xs font-medium transition active:scale-95',
-                  selected ? 'border-transparent' : 'border-border bg-surface text-foreground',
-                )}
-                style={selected ? { backgroundColor: c.color, color: readableOn(c.color) } : undefined}
-              >
-                <span
-                  className={cn('grid size-8 place-items-center rounded-full', selected && 'bg-black/10')}
-                  style={selected ? undefined : { backgroundColor: c.color, color: readableOn(c.color) }}
-                >
-                  <CategoryIcon name={c.icon} className="size-4" />
-                </span>
-                <span className="line-clamp-2 leading-tight">{c.name}</span>
-              </button>
-            )
-          })}
-        </div>
-      </fieldset>
+      {isTransfer ? (
+        <Field label="Hacia" htmlFor="to-account">
+          <Select id="to-account" value={toAccountId} onChange={(e) => setToAccountId(e.target.value)}>
+            {accounts
+              .filter((a) => a.id !== accountId)
+              .map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+          </Select>
+        </Field>
+      ) : (
+        <CategoryPicker categories={categories} kind={mode as 'expense' | 'income'} value={categoryId} onChange={setCategoryId} />
+      )}
 
       <Field label="Descripción (opcional)" htmlFor="description">
         <Input
@@ -262,7 +290,7 @@ export function QuickAdd({
           onChange={(e) => setDescription(e.target.value)}
           maxLength={200}
           autoComplete="off"
-          placeholder={isExpense ? 'Ej. Café con Marta' : 'Ej. Nómina de diciembre'}
+          placeholder={isTransfer ? 'Ej. Ahorro del mes' : isExpense ? 'Ej. Café con Marta' : 'Ej. Nómina de diciembre'}
         />
       </Field>
 
@@ -276,12 +304,19 @@ export function QuickAdd({
         aria-expanded={showMore}
         className="text-sm font-medium text-muted underline underline-offset-2"
       >
-        {showMore ? 'Menos detalles' : 'Más detalles (notas)'}
+        {showMore ? 'Menos detalles' : isTransfer ? 'Más detalles (notas)' : 'Más detalles (etiquetas y notas)'}
       </button>
       {showMore ? (
-        <Field label="Notas" htmlFor="notes">
-          <Textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} />
-        </Field>
+        <>
+          {isTransfer ? null : (
+            <Field label="Etiquetas" htmlFor="tags" hint="Separadas por espacios o comas. Máx. 10.">
+              <Input id="tags" value={tagsText} onChange={(e) => setTagsText(e.target.value)} autoComplete="off" placeholder="#viaje #trabajo" />
+            </Field>
+          )}
+          <Field label="Notas" htmlFor="notes">
+            <Textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={isTransfer ? 500 : 1000} />
+          </Field>
+        </>
       ) : null}
 
       {error ? <Notice tone="error">{error}</Notice> : null}
@@ -300,14 +335,14 @@ export function QuickAdd({
             </span>
             {flash.offline
               ? 'Guardado en el dispositivo. Se enviará solo cuando vuelva la conexión.'
-              : 'Movimiento guardado.'}
+              : isTransfer ? 'Traspaso guardado.' : 'Movimiento guardado.'}
           </div>
         ) : null}
       </div>
 
       <Button type="submit" variant={isExpense ? 'primary' : 'accent'} size="lg" className="w-full" disabled={saving}>
         <Plus className="size-5" aria-hidden="true" />
-        {isExpense ? 'Guardar gasto' : 'Guardar ingreso'}
+        {isTransfer ? 'Guardar traspaso' : isExpense ? 'Guardar gasto' : 'Guardar ingreso'}
       </Button>
     </form>
   )

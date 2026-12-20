@@ -1,6 +1,6 @@
 'use client'
 
-import { CloudOff, RotateCw, TriangleAlert, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, CloudOff, RotateCw, TriangleAlert, Trash2 } from 'lucide-react'
 import { CategoryIcon } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Amount } from '@/features/privacy/amount'
@@ -8,7 +8,34 @@ import { useLocalReference, useOutboxItems } from '@/features/offline/hooks'
 import { readableOn } from '@/lib/color'
 import { discardOutboxItem, retryOutboxItem } from '@/lib/offline/outbox'
 import { formatDayLabel, todayISO } from '@/lib/dates'
+import type { CachedCategory, OutboxItem } from '@/lib/offline/db'
 import { cn } from '@/lib/utils'
+
+function describeItem(
+  item: OutboxItem,
+  accountName: Map<string, string>,
+  categoryById: Map<string, CachedCategory>,
+) {
+  if (item.kind === 'transfer') {
+    const p = item.payload
+    return {
+      category: undefined,
+      color: '#3A68A8',
+      title: p.description || 'Traspaso',
+      where: `${accountName.get(p.fromAccountId) ?? 'Cuenta'} → ${accountName.get(p.toAccountId) ?? 'Cuenta'}`,
+      sign: 1 as 1 | -1,
+    }
+  }
+  const p = item.payload
+  const category = p.categoryId ? categoryById.get(p.categoryId) : undefined
+  return {
+    category,
+    color: category?.color ?? '#7A8F96',
+    title: p.description || category?.name || (p.type === 'income' ? 'Ingreso' : 'Gasto'),
+    where: accountName.get(p.accountId) ?? 'Cuenta',
+    sign: (p.type === 'income' ? 1 : -1) as 1 | -1,
+  }
+}
 
 /**
  * Movimientos guardados en el dispositivo que aún no están en el servidor.
@@ -31,30 +58,38 @@ export function PendingList({ userId, timeZone }: { userId: string | null; timeZ
       </h2>
       <ul className="divide-y divide-border rounded-card border border-dashed border-border bg-surface px-4">
         {items.map((item) => {
-          const p = item.payload
-          const cat = p.categoryId ? categoryById.get(p.categoryId) : undefined
           const failed = item.status === 'failed'
+          const d = describeItem(item, accountName, categoryById)
+          const isTransfer = item.kind === 'transfer'
+          const cat = d.category
+          const color = d.color
+          const title = d.title
+          const where = d.where
+          const signed = d.sign
+          const p = { occurredOn: item.payload.occurredOn, amountCents: item.payload.amountCents }
           return (
             <li key={item.id} className="py-3">
               <div className="flex items-center gap-3">
                 <span
                   className="grid size-11 shrink-0 place-items-center rounded-full"
-                  style={{ backgroundColor: cat?.color ?? '#7A8F96', color: readableOn(cat?.color ?? '#7A8F96') }}
+                  style={{ backgroundColor: color, color: readableOn(color) }}
                 >
-                  <CategoryIcon name={cat?.icon} className="size-5" />
+                  {isTransfer ? (
+                    <ArrowLeftRight className="size-5" aria-hidden="true" />
+                  ) : (
+                    <CategoryIcon name={cat?.icon} className="size-5" />
+                  )}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">
-                    {p.description || cat?.name || (p.type === 'income' ? 'Ingreso' : 'Gasto')}
-                  </p>
+                  <p className="truncate font-medium">{title}</p>
                   <p className="truncate text-sm text-muted">
-                    {formatDayLabel(p.occurredOn, today)} · {accountName.get(p.accountId) ?? 'Cuenta'}
+                    {formatDayLabel(p.occurredOn, today)} · {where}
                   </p>
                 </div>
                 <Amount
-                  cents={(p.type === 'income' ? 1 : -1) * p.amountCents}
-                  signed
-                  className={cn('shrink-0 font-semibold', p.type === 'income' ? 'text-income' : 'text-foreground')}
+                  cents={(isTransfer ? 1 : signed) * p.amountCents}
+                  signed={!isTransfer}
+                  className={cn('shrink-0 font-semibold', signed === 1 && !isTransfer ? 'text-income' : 'text-foreground')}
                 />
               </div>
               {failed ? (

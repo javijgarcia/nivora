@@ -28,6 +28,7 @@ export async function saveReferenceData(userId: string, accounts: AccountRow[], 
       icon: c.icon,
       color: c.color,
       sort_order: c.sort_order,
+      parent_id: c.parent_id,
     }))
 
   await db.transaction('rw', db.accounts, db.categories, db.meta, async () => {
