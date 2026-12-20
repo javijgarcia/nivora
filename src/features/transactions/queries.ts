@@ -2,7 +2,9 @@ import 'server-only'
 import { cache } from 'react'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { EMPTY_FILTERS, PAGE_SIZE, type ActivityFilters } from '@/lib/activity-filters'
+import { normalizeLayout, type LayoutItem } from '@/lib/dashboard-layout'
 import { decimalToCents } from '@/lib/money'
+import { buildMonthly, buildNetWorth, type MonthlyRow, type MonthPoint, type NetWorthRow, type NetWorthSummary } from '@/lib/net-worth'
 import type {
   AccountBalanceRow,
   AccountRow,
@@ -242,4 +244,28 @@ export const loadProfileAndPreferences = cache(async () => {
     auto_hide_on_open: false,
   }
   return { profile, preferences }
+})
+
+/**
+ * Patrimonio y su evolución (RPC net_worth_history). Devuelve null si falla (p. ej. falta aplicar la
+ * migración 0003): el dashboard degrada ese módulo en vez de romper toda la portada.
+ */
+export async function loadNetWorth(today: string, months = 12): Promise<NetWorthSummary | null> {
+  const supabase = await createSupabaseServerClient()
+  const res = await supabase.rpc('net_worth_history', { p_today: today, p_months: months })
+  if (res.error || !Array.isArray(res.data)) return null
+  return buildNetWorth(res.data as NetWorthRow[])
+}
+
+export async function loadMonthlySummary(today: string, months = 6): Promise<MonthPoint[] | null> {
+  const supabase = await createSupabaseServerClient()
+  const res = await supabase.rpc('monthly_summary', { p_today: today, p_months: months })
+  if (res.error || !Array.isArray(res.data)) return null
+  return buildMonthly(res.data as MonthlyRow[])
+}
+
+export const loadDashboardLayout = cache(async (): Promise<LayoutItem[]> => {
+  const supabase = await createSupabaseServerClient()
+  const res = await supabase.from('dashboard_preferences').select('layout').maybeSingle()
+  return normalizeLayout(res.data?.layout)
 })

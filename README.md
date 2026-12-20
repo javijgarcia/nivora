@@ -4,7 +4,7 @@
 
 Aplicación de finanzas personales (PWA) con Next.js 16, Supabase y Vercel. Pensada para instalarse en el iPhone y **registrar movimientos aunque no haya internet**.
 
-**Estado: Fase 2 — Finanzas básicas (v0.2).** Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para el diseño completo y [docs/SETUP.md](docs/SETUP.md) para ponerla en marcha.
+**Estado: Fase 3 — Dashboard (v0.3).** Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para el diseño completo y [docs/SETUP.md](docs/SETUP.md) para ponerla en marcha.
 
 ## Qué incluye la Fase 1
 
@@ -30,6 +30,19 @@ Aplicación de finanzas personales (PWA) con Next.js 16, Supabase y Vercel. Pens
 | Subcategorías en el registro rápido y en filtros | ✅ |
 | Cuentas: editar, archivar/restaurar, borrar si están vacías, ficha con ingresos/gastos del mes | ✅ |
 | Categorías: crear, editar, icono y color, reordenar, archivar, borrar (los movimientos se conservan) | ✅ |
+
+## Qué añade la Fase 3
+
+| Área | Estado |
+|---|---|
+| Patrimonio neto (activos − pasivos), variación respecto al mes anterior y gráfica de evolución de 12 meses | ✅ calculado desde la BD |
+| Carrusel de cuentas (cada tarjeta abre su ficha) y saldo consolidado | ✅ |
+| Resumen mensual: ingresos, gastos, balance, tasa de ahorro y gráfica comparativa de 6 meses | ✅ |
+| Gráficas accesibles (tooltip, teclado, tabla alternativa) que respetan «ocultar saldos» | ✅ |
+| Personalizar el inicio: reordenar, ocultar y mostrar módulos, por usuario | ✅ |
+| Inversiones, próximos movimientos, objetivos, notificaciones | ⏳ avisos honestos «Fase 5/6», sin cifras |
+
+Actualizar desde la Fase 2: ejecuta la migración `20261221000003_dashboard.sql` (docs/SETUP.md §1c).
 
 Actualizar desde la Fase 1: ejecuta antes la migración `20261220000002_basic_finance.sql` (ver docs/SETUP.md §1b).
 

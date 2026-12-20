@@ -1,25 +1,34 @@
 import Link from 'next/link'
-import { ChevronRight, Plus, Settings } from 'lucide-react'
-import { AccountTypeIcon, ACCOUNT_TYPE_LABEL } from '@/components/icons'
-import { EmptyState, Page } from '@/components/layout/page-header'
-import { buttonClasses } from '@/components/ui/button'
-import { Card, SectionTitle } from '@/components/ui/card'
-import { Amount, HideBalancesButton } from '@/features/privacy/amount'
-import { TransactionRow } from '@/features/transactions/transaction-row'
-import { loadAccountsWithBalances, loadProfileAndPreferences, loadTransactions } from '@/features/transactions/queries'
-import { readableOn } from '@/lib/color'
-import { formatLongDate, greeting } from '@/lib/dates'
+import { Settings, SlidersHorizontal } from 'lucide-react'
+import { Page } from '@/components/layout/page-header'
+import { AccountsModule, MonthlySummaryModule, NetWorthModule, PlaceholderModule, RecentModule } from '@/features/dashboard/modules'
+import { HideBalancesButton } from '@/features/privacy/amount'
+import {
+  loadAccountsWithBalances,
+  loadDashboardLayout,
+  loadMonthlySummary,
+  loadNetWorth,
+  loadProfileAndPreferences,
+  loadTransactions,
+} from '@/features/transactions/queries'
+import { formatLongDate, greeting, todayISO } from '@/lib/dates'
 
 export default async function HomePage() {
   const now = new Date()
-  const [accounts, recent, { profile }] = await Promise.all([
-    loadAccountsWithBalances(),
-    loadTransactions(5),
-    loadProfileAndPreferences(),
+  const [layout, { profile }] = await Promise.all([loadDashboardLayout(), loadProfileAndPreferences()])
+  const today = todayISO(profile.timezone)
+  const on = (id: string) => layout.some((m) => m.id === id && m.visible)
+
+  // Solo se calcula lo que se va a mostrar
+  const [accounts, netWorth, monthly, recent] = await Promise.all([
+    on('accounts') ? loadAccountsWithBalances() : Promise.resolve([]),
+    on('net_worth') ? loadNetWorth(today) : Promise.resolve(null),
+    on('monthly_summary') ? loadMonthlySummary(today, 6) : Promise.resolve(null),
+    on('recent_transactions') ? loadTransactions(5) : Promise.resolve([]),
   ])
   const active = accounts.filter((a) => !a.is_archived)
   const counted = active.filter((a) => a.include_in_net_worth && a.currency === 'EUR')
-  const totalCents = counted.reduce((sum, a) => sum + a.balanceCents, 0)
+  const consolidated = counted.reduce((s, a) => s + a.balanceCents, 0)
   const name = profile.display_name?.split(' ')[0]
 
   return (
@@ -27,112 +36,52 @@ export default async function HomePage() {
       <header className="mb-5 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm text-muted">{formatLongDate(now, profile.timezone)}</p>
-          <h1 className="truncate text-2xl font-bold tracking-tight">
+          <h1 className="truncate text-xl font-bold tracking-tight sm:text-2xl">
             {greeting(now, profile.timezone)}
             {name ? `, ${name}` : ''}
           </h1>
         </div>
         <div className="flex shrink-0 items-center">
           <HideBalancesButton />
-          <Link
-            href="/settings"
-            aria-label="Configuración y perfil"
-            className="grid size-11 place-items-center rounded-full transition hover:bg-surface-2 active:scale-95"
-          >
+          <Link href="/customize" aria-label="Personalizar el inicio" className="grid size-11 place-items-center rounded-full transition hover:bg-surface-2 active:scale-95">
+            <SlidersHorizontal className="size-5" aria-hidden="true" />
+          </Link>
+          <Link href="/settings" aria-label="Configuración y perfil" className="grid size-11 place-items-center rounded-full transition hover:bg-surface-2 active:scale-95">
             <Settings className="size-5" aria-hidden="true" />
           </Link>
         </div>
       </header>
 
-      {/* Saldo total */}
-      <Card variant="hero" className="mb-6">
-        <p className="text-sm text-[#F4F7F5]/80">Saldo total de tus cuentas</p>
-        <p className="mt-1 text-4xl font-bold tracking-tight text-white">
-          <Amount cents={totalCents} />
-        </p>
-        <p className="mt-2 text-xs text-[#F4F7F5]/70">
-          {counted.length === 0
-            ? 'Aún no hay cuentas incluidas en el cálculo.'
-            : `${counted.length} ${counted.length === 1 ? 'cuenta' : 'cuentas'} · el patrimonio neto (con inversiones y deudas) llega en la Fase 3`}
-        </p>
-      </Card>
-
-      {/* Mis cuentas */}
-      <section className="mb-6" aria-labelledby="accounts-title">
-        <SectionTitle
-          action={
-            <Link href="/accounts" className="flex items-center text-sm font-medium text-brand">
-              Ver todas <ChevronRight className="size-4" aria-hidden="true" />
-            </Link>
+      {layout
+        .filter((m) => m.visible)
+        .map((m) => {
+          switch (m.id) {
+            case 'net_worth':
+              return <NetWorthModule key={m.id} data={netWorth} />
+            case 'accounts':
+              return <AccountsModule key={m.id} accounts={active} consolidatedCents={consolidated} />
+            case 'monthly_summary':
+              return <MonthlySummaryModule key={m.id} months={monthly} />
+            case 'investments':
+              return <PlaceholderModule key={m.id} title="Inversiones" phase={6} description="Valor, capital invertido y rentabilidad de tu cartera." />
+            case 'upcoming':
+              return <PlaceholderModule key={m.id} title="Próximos movimientos" phase={5} description="Nóminas, recibos y suscripciones previstas." />
+            case 'goals':
+              return <PlaceholderModule key={m.id} title="Objetivos" phase={5} description="Tus metas de ahorro y su progreso." />
+            case 'recent_transactions':
+              return <RecentModule key={m.id} recent={recent} />
           }
-        >
-          <span id="accounts-title">Mis cuentas</span>
-        </SectionTitle>
-        {active.length === 0 ? (
-          <EmptyState
-            title="Crea tu primera cuenta"
-            description="Empieza con la cuenta donde cobras o con tu efectivo. Podrás añadir las demás cuando quieras."
-            action={
-              <Link href="/accounts/new" className={buttonClasses('primary')}>
-                <Plus className="size-5" aria-hidden="true" /> Nueva cuenta
-              </Link>
-            }
-          />
-        ) : (
-          <div className="snap-row -mx-4 flex gap-3 overflow-x-auto px-4 pb-1">
-            {active.map((a) => (
-              <Link
-                key={a.id}
-                href="/accounts"
-                className="w-44 shrink-0 rounded-card p-4 shadow-card transition active:scale-[0.98]"
-                style={{ backgroundColor: a.color, color: readableOn(a.color) }}
-              >
-                <AccountTypeIcon type={a.type} className="size-6" />
-                <p className="mt-4 truncate font-semibold">{a.name}</p>
-                <p className="truncate text-xs opacity-90">{ACCOUNT_TYPE_LABEL[a.type]}</p>
-                <p className="mt-2 text-xl font-bold">
-                  <Amount cents={a.balanceCents} currency={a.currency} />
-                </p>
-              </Link>
-            ))}
-            <Link
-              href="/accounts/new"
-              className="grid w-32 shrink-0 place-items-center rounded-card border border-dashed border-border text-sm font-medium text-muted"
-            >
-              <span className="flex flex-col items-center gap-1">
-                <Plus className="size-5" aria-hidden="true" /> Nueva
-              </span>
-            </Link>
-          </div>
-        )}
-      </section>
+        })}
 
-      {/* Últimos movimientos */}
-      <section aria-labelledby="recent-title">
-        <SectionTitle
-          action={
-            <Link href="/activity" className="flex items-center text-sm font-medium text-brand">
-              Historial <ChevronRight className="size-4" aria-hidden="true" />
-            </Link>
-          }
-        >
-          <span id="recent-title">Últimos movimientos</span>
-        </SectionTitle>
-        {recent.length === 0 ? (
-          <EmptyState
-            title="Todavía no hay movimientos"
-            description="Registra tu primer gasto o ingreso con el botón +. Es cuestión de segundos."
-          />
-        ) : (
-          <Card className="px-4 py-1">
-            <ul className="divide-y divide-border">
-              {recent.map((t) => (
-                <TransactionRow key={t.id} t={t} />
-              ))}
-            </ul>
-          </Card>
-        )}
-      </section>
+      {layout.every((m) => !m.visible) ? (
+        <p className="rounded-card border border-dashed border-border px-4 py-8 text-center text-sm text-muted">
+          Has ocultado todos los módulos. Actívalos desde{' '}
+          <Link href="/customize" className="font-medium text-brand underline">
+            Personalizar
+          </Link>
+          .
+        </p>
+      ) : null}
     </Page>
   )
 }

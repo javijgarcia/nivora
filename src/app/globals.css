@@ -28,6 +28,10 @@
   --danger: #b93c3c;
   --ring: #238b70;
   --shadow: 0 1px 2px rgb(16 43 53 / 0.06), 0 8px 24px -12px rgb(16 43 53 / 0.18);
+  /* Gráficas: par verde/violeta validado (daltonismo, luminosidad y contraste ≥ 3:1) en claro y oscuro */
+  --viz-income: #238b70;
+  --viz-expense: #6a5ba8;
+  --viz-grid: #d5e0db;
 }
 
 .dark {
@@ -48,6 +52,9 @@
   --danger: #ef8383;
   --ring: #67d6ad;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -12px rgb(0 0 0 / 0.6);
+  --viz-income: #2aae86;
+  --viz-expense: #9887ef;
+  --viz-grid: #1f4252;
 }
 
 @theme inline {
@@ -112,6 +119,7 @@
 /* Scroll horizontal con imán para el carrusel de cuentas, sin barra visible */
 .snap-row {
   scroll-snap-type: x mandatory;
+  scroll-padding-inline: 1rem; /* la primera tarjeta no se pega al borde al encajar */
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
 }

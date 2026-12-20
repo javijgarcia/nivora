@@ -25,6 +25,10 @@ Todo con planes gratuitos. Tiempo estimado: 20–30 min.
 
 *SQL Editor → New query* → pega `supabase/migrations/20261220000002_basic_finance.sql` → **Run**. Es aditiva: no toca tus datos. Aplícala **antes** de desplegar la nueva versión en Vercel (si no, Actividad fallará porque no existirá `search_transactions`). Orden: 1) migración, 2) subir código y desplegar.
 
+### 1c. Actualizar a la Fase 3
+
+Mismo procedimiento: *SQL Editor* → pega `supabase/migrations/20261221000003_dashboard.sql` → **Run** (aditiva). Aplícala antes de desplegar. Si despliegas antes, el inicio sigue funcionando pero los módulos de patrimonio y resumen mostrarán un aviso hasta que la apliques. Requiere haber aplicado antes la 0002.
+
 ## 2. Variables de entorno
 
 ```bash

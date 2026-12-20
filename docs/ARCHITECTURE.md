@@ -1,4 +1,4 @@
-# NIVORA · Arquitectura (Fases 1–2)
+# NIVORA · Arquitectura (Fases 1–3)
 
 ## 1. Stack
 
@@ -53,6 +53,20 @@ Tablas de fases posteriores (recurrentes, importación, inversiones, deudas, pre
 
 **Offline (ampliado):** el outbox es una unión `transaction | transfer`. Los traspasos se guardan sin conexión y se envían con la RPC idempotente `create_transfer` (mismo id → no duplica). Editar y borrar requieren conexión (decisión consciente: resolver conflictos de edición entre dispositivos queda fuera de alcance).
 
+### Fase 3 · migración `20261221000003_dashboard.sql` (aditiva)
+
+- `net_worth_history(p_today, p_months)`: activos y pasivos al final de cada mes, **calculados desde los movimientos** (no hay instantáneas que puedan desfasarse). Mismos criterios que `account_balances`; el último punto es «ahora» y coincide exactamente con la suma de saldos (hay un test que lo exige).
+- `monthly_summary(p_today, p_months)`: ingresos y gastos *realizados* por mes (los traspasos nunca cuentan).
+- `dashboard_preferences.layout` validado en BD (`dashboard_layout_valid`): array de `{id, visible}`, ≤ 20.
+
+**Decisiones de cálculo (revisables):**
+- Patrimonio = suma de saldos de cuentas **no archivadas**, incluidas en el patrimonio y en EUR. **Activo** = saldo positivo; **pasivo** = saldo negativo (p. ej. tarjeta con deuda). Préstamos, deudas e inversiones propias llegan en la Fase 6.
+- «Variación» compara con el **fin del mes anterior** (no con «hace 30 días»). Sin mes anterior con cuentas, no se muestra.
+- La evolución histórica excluye las cuentas archivadas **también en el pasado**; el resumen mensual sí incluye sus ingresos/gastos (ocurrieron). Cambiar el saldo inicial de una cuenta reescribe su historia.
+- Una cuenta no cuenta en meses anteriores a la fecha de su saldo inicial.
+
+**Frontend:** el inicio se compone de módulos (`lib/dashboard-layout.ts`) en el orden y visibilidad guardados por usuario; un módulo oculto **no ejecuta su consulta**. Si una RPC falla (p. ej. falta aplicar la migración), solo ese módulo muestra un aviso. Las gráficas son SVG propio (sin librería): tooltip por mes (puntero y teclado), tabla alternativa, y con «ocultar saldos» no muestran ni cifras de eje, ni tooltip, ni descripción accesible con importes. Colores de las series validados contra daltonismo y contraste (verde/violeta; tokens `--viz-*`).
+
 ## 3. Flujo offline (lo que pediste)
 
 ```
@@ -85,20 +99,22 @@ Tablas de fases posteriores (recurrentes, importación, inversiones, deudas, pre
 
 Tokens CSS en `globals.css`; los textos de color se ajustan donde la paleta base no llega a 4.5:1 (p. ej. texto de gasto en claro `#B93C3C`, no el coral puro). El texto sobre colores elegidos por el usuario (cuentas, categorías) se calcula por contraste (`lib/color.ts`, con test). Zonas seguras de iOS con `env(safe-area-inset-*)`; `viewport-fit=cover`; campos a 16 px para evitar el zoom de iOS; objetivos táctiles ≥ 44 px; `prefers-reduced-motion` respetado.
 
-## 6. Pruebas (132 + 112)
+## 6. Pruebas (156 + 137)
 
 | Suite | Qué demuestra |
 |---|---|
+| `tests/db/phase3` (12) | Patrimonio mes a mes (cuenta nueva, pendientes, fecha futura, traspaso a cuenta excluida, archivadas); **el punto actual = `account_balances`**; resumen mensual (límites de mes, meses vacíos); RLS/anon; validación del layout |
 | `tests/db/phase2` (25) | La migración 2 **sobre una base con datos de la Fase 1**; etiquetas; jerarquía y tipo de categorías; categoría↔tipo; búsqueda (mayúsculas, notas, etiquetas, `%`/`_` literales, filtros, padre+hijas, totales solo *posted*, paginación con totales globales, límites, RLS, `anon`); `update_transfer` (conciliación, atomicidad, ajeno); archivar/borrar cuentas |
 | `tests/db` (18) | Alta de usuario; **RLS**: un usuario no ve/edita/borra lo ajeno; FK compuestas; `anon` sin acceso; saldos conciliados; traspasos atómicos e idempotentes; restricciones; precisión decimal |
 | `tests/unit/money` | Parseo de importes en formato español/inglés, céntimos exactos, sin errores de coma flotante |
 | `tests/unit/outbox-sync` (17) | Guardar offline, validar, orden, reintentos, idempotencia, errores permanentes vs. transitorios, aislamiento por usuario, borrado al salir |
 | `tests/unit/dates`, `color` | Zonas horarias, fechas válidas, anti open-redirect, contraste AA |
+| `tests/unit/dashboard` (12) | Layout (normalización, huecos, duplicados), patrimonio y variación en céntimos exactos, tasa de ahorro |
 | `tests/unit/activity-filters`, `schemas` | Parseo defensivo de la URL, rangos rápidos (bisiesto, cambio de año), etiquetas, esquemas de traspaso/categoría |
-| `npm run test:e2e` (112) | App real en Chromium/iPhone: rutas protegidas, saldos, ocultar saldos, registro online, **registro sin red + persistencia + sincronización**, qué cachea el SW, cabeceras, cuentas, tema, cierre de sesión |
+| `npm run test:e2e` (137) | App real en Chromium/iPhone: rutas protegidas, saldos, ocultar saldos, registro online, **registro sin red + persistencia + sincronización**, qué cachea el SW, cabeceras, cuentas, tema, cierre de sesión |
 
 **Qué NO cubren:** Safari/iOS reales, un proyecto Supabase real (el e2e usa un simulador; RLS se prueba aparte con Postgres real), el despliegue en Vercel.
 
 ## 7. Hoja de ruta
 
-✅ Fase 2 finanzas básicas → 3 dashboard (patrimonio neto, gráficas, personalización) → 4 importación CSV/Excel → 5 recurrentes, calendario, presupuestos, objetivos → 6 deudas e inversiones (acciones, cripto, fondos manuales) → 7 informes, exportación, copias → 8 lanzamiento.
+✅ Fase 2 finanzas básicas ✅ 3 dashboard → 4 importación CSV/Excel → 5 recurrentes, calendario, presupuestos, objetivos → 6 deudas e inversiones (acciones, cripto, fondos manuales) → 7 informes, exportación, copias → 8 lanzamiento.

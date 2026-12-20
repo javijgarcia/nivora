@@ -105,7 +105,7 @@ async function main() {
     await context.addCookies([sessionCookie(mock)])
     await page.goto(APP + '/')
     await page.waitForLoadState('networkidle')
-    check('con sesión, "/" muestra el inicio', await page.getByText('Saldo total de tus cuentas').isVisible(), page.url())
+    check('con sesión, "/" muestra el inicio', await page.locator('#nw-title').isVisible(), page.url())
     check('saludo personalizado con el nombre', await page.getByRole('heading', { level: 1 }).innerText().then((t) => /Javi/.test(t)))
     // BBVA: 1000.50 + 1500 - 45.30 = 2455.20 · Efectivo: 50 - 12.80 = 37.20 → total 2492.40
     const homeText = await page.locator('main').innerText()
@@ -197,7 +197,7 @@ async function main() {
 
     console.log('\n[6] Vuelve la conexión → sincronización')
     await context.setOffline(false)
-    const backInApp = await waitFor(() => page.getByText('Saldo total de tus cuentas').isVisible(), { timeout: 20000 })
+    const backInApp = await waitFor(() => page.locator('#nw-title').isVisible(), { timeout: 20000 })
     check('al volver la red, la pantalla offline entra sola a la app', !!backInApp, page.url())
     const synced = await waitFor(() => mock.state.transactions.some((t) => t.description === 'Metro (sin red)') && mock.state.transactions.some((t) => t.description === 'Bizum (sin red)'), { timeout: 20000 })
     check('ambos movimientos llegan al servidor al abrir la app con red', !!synced)
@@ -374,7 +374,7 @@ async function main() {
     check('se muestra en «Pendientes» con origen → destino', (await page.getByText('Pendientes de sincronizar (1)').isVisible()) && (await page.getByText(/→/).first().isVisible()))
     check('nada llegó al servidor sin red', mock.state.transfers.length === 1)
     await context.setOffline(false)
-    await waitFor(() => page.getByText('Saldo total de tus cuentas').isVisible(), { timeout: 20000 })
+    await waitFor(() => page.locator('#nw-title').isVisible(), { timeout: 20000 })
     await waitFor(() => mock.state.transfers.length === 2, { timeout: 20000 })
     check('al volver la red el traspaso se sincroniza una sola vez (2 patas)', mock.state.transfers.length === 2 && mock.state.transactions.filter((t) => t.type === 'transfer').length === 4)
     await waitFor(async () => (await outboxRows(page)).length === 0)
@@ -500,7 +500,139 @@ async function main() {
     await page.goto(APP + '/categories')
     await page.screenshot({ path: path.join(SHOTS, '12-categories.png'), fullPage: true })
 
-    console.log('\n[13] Cerrar sesión limpia el dispositivo')
+    console.log('\n[13] Fase 3 · dashboard (patrimonio, resumen mensual, gráficas, personalización)')
+    // Cálculo independiente en el test (no reutiliza el código bajo prueba)
+    const eur = (c) => (c / 100).toFixed(2).replace('.', ',')
+    const cents = (v) => Math.round(v * 100)
+    const sgn = (t) => (t.type === 'income' ? t.amount : t.type === 'expense' ? -t.amount : t.transfer_direction === 'in' ? t.amount : -t.amount)
+    const netAt = (upto) => {
+      let assets = 0, liab = 0
+      for (const a of mock.state.accounts.filter((x) => !x.is_archived && x.include_in_net_worth)) {
+        if (upto && a.initial_balance_date > upto) continue
+        const bal = a.initial_balance + mock.state.transactions.filter((t) => t.account_id === a.id && t.status === 'posted' && t.occurred_on >= a.initial_balance_date && (!upto || t.occurred_on <= upto)).reduce((q, t) => q + sgn(t), 0)
+        assets += Math.max(bal, 0); liab += Math.max(-bal, 0)
+      }
+      return { assets: cents(assets), liab: cents(liab), net: cents(assets) - cents(liab) }
+    }
+    const ym = todayMadrid.slice(0, 7)
+    const prevEnd = (() => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10) })()
+    const nowNw = netAt(null)
+    const prevNw = netAt(prevEnd)
+    const monthTx = mock.state.transactions.filter((t) => t.status === 'posted' && t.type !== 'transfer' && t.occurred_on.startsWith(ym) && mock.state.accounts.find((a) => a.id === t.account_id).include_in_net_worth)
+    const mIncome = cents(monthTx.filter((t) => t.type === 'income').reduce((q, t) => q + t.amount, 0))
+    const mExpense = cents(monthTx.filter((t) => t.type === 'expense').reduce((q, t) => q + t.amount, 0))
+    const pct = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 })
+
+    await page.emulateMedia({ colorScheme: 'light' })
+    mock.state.preferences.theme = 'light'
+    await page.goto(APP + '/')
+    await page.waitForLoadState('networkidle')
+    const hero = page.locator('#nw-title').locator('xpath=..')
+    let heroText = (await hero.innerText()).replace(/\u00a0/g, ' ')
+    check('patrimonio neto = activos − pasivos, calculado desde la BD', heroText.includes(eur(nowNw.net)) && nowNw.net === nowNw.assets - nowNw.liab, heroText.slice(0, 200))
+    check('muestra activos y pasivos', heroText.includes(eur(nowNw.assets)) && new RegExp('Pasivos\\s*' + eur(nowNw.liab)).test(heroText.replace(/\n/g, ' ')))
+    const delta = nowNw.net - prevNw.net
+    check('variación respecto al mes anterior (importe y %)', heroText.includes(eur(Math.abs(delta))) && heroText.includes(pct.format((delta / Math.abs(prevNw.net)) * 100) + ' %') && /respecto al mes anterior/.test(heroText), `esperado ${eur(delta)} · ${heroText.slice(0, 300)}`)
+    const nwSvg = hero.locator('svg[role="img"]')
+    check('gráfica de evolución del patrimonio (12 meses) con descripción accesible', /Evolución del patrimonio neto/.test((await nwSvg.getAttribute('aria-label')) || ''))
+    const box = await nwSvg.boundingBox()
+    await page.mouse.move(box.x + 3, box.y + box.height / 2)
+    const janNet = netAt('2026-01-31')
+    check('tooltip al pasar por la gráfica: enero de 2026 con su patrimonio', await waitFor(async () => { const t = (await hero.innerText()).replace(/\u00a0/g, ' '); return /enero de 2026/.test(t) && t.includes(eur(janNet.net)) }), (await hero.innerText()).slice(0, 200))
+    await nwSvg.focus()
+    await page.keyboard.press('ArrowRight')
+    check('teclado: ← → cambian de mes en la gráfica', await waitFor(async () => /febrero de 2026/.test(await hero.innerText())))
+    await page.locator('summary', { hasText: 'Ver como tabla' }).first().click()
+    check('tabla alternativa con 12 meses', (await page.getByRole('table', { name: 'Patrimonio neto a final de cada mes' }).locator('tbody tr').count()) === 12)
+    await page.screenshot({ path: path.join(SHOTS, '13-dashboard-light.png'), fullPage: true })
+
+    const monthName = new Intl.DateTimeFormat('es-ES', { timeZone: 'UTC', month: 'long' }).format(new Date(todayMadrid.slice(0, 7) + '-01T00:00:00Z'))
+    const summary = page.locator('#summary-title').locator('xpath=ancestor::section')
+    await page.locator('#summary-title').scrollIntoViewIfNeeded()
+    let sumText = (await summary.innerText()).replace(/\u00a0/g, ' ')
+    check(`resumen mensual de ${monthName}: ingresos, gastos y balance`, new RegExp('Resumen de ' + monthName, 'i').test(sumText) && sumText.includes(eur(mIncome)) && sumText.includes(eur(mExpense)) && sumText.includes(eur(mIncome - mExpense)), sumText.slice(0, 300))
+    check('tasa de ahorro = (ingresos − gastos) / ingresos', sumText.includes(pct.format(((mIncome - mExpense) / mIncome) * 100) + ' %'), sumText.slice(0, 300))
+    const barSvg = summary.locator('svg[role="img"]')
+    const bbox = await barSvg.boundingBox()
+    await page.mouse.move(bbox.x + bbox.width - 12, bbox.y + bbox.height / 2)
+    check('gráfica comparativa: el tooltip del último mes da ingresos y gastos', await waitFor(async () => { const t = (await summary.innerText()).replace(/\u00a0/g, ' '); return t.includes('Ingresos ' + eur(mIncome)) || (t.includes(eur(mIncome)) && /Ingresos\s+\d/.test(t)) }))
+    await summary.locator('summary', { hasText: 'Ver como tabla' }).click()
+    check('tabla alternativa con 6 meses', (await page.getByRole('table', { name: 'Ingresos y gastos realizados por mes' }).locator('tbody tr').count()) === 6)
+    check('la leyenda identifica las dos series', /Ingresos/.test(sumText) && /Gastos/.test(sumText))
+    check('los módulos futuros son honestos (Fase 5/6, sin cifras)', (await page.getByText('Fase 6', { exact: true }).isVisible()) && (await page.getByText('Fase 5', { exact: true }).first().isVisible()))
+    await page.mouse.move(0, 0)
+
+    // Ocultar saldos también protege las gráficas
+    await page.getByRole('button', { name: 'Ocultar saldos' }).click()
+    await sleep(300)
+    const hiddenHome = (await page.locator('main').innerText()).replace(/\u00a0/g, ' ')
+    check('ocultar saldos: ningún importe (patrimonio, activos, resumen) en pantalla', !hiddenHome.includes(eur(nowNw.net)) && !hiddenHome.includes(eur(mIncome)) && !hiddenHome.includes(eur(mExpense)), hiddenHome.slice(0, 300))
+    const svgTexts = await page.locator('main svg text').allInnerTexts()
+    check('ocultar saldos: el eje de la gráfica no muestra cifras', svgTexts.every((t) => !/\d/.test(t)), JSON.stringify(svgTexts))
+    check('ocultar saldos: la descripción accesible tampoco revela importes', /ocultos/.test((await nwSvg.getAttribute('aria-label')) || ''))
+    await page.mouse.move(box.x + 3, box.y + box.height / 2)
+    check('ocultar saldos: el tooltip muestra ••••••', await waitFor(async () => (await hero.innerText()).includes('••••••') && !(await hero.innerText()).includes(eur(janNet.net))))
+    await page.mouse.move(0, 0)
+    await page.getByRole('button', { name: 'Mostrar saldos' }).click()
+
+    // Cuentas
+    const accFirst = mock.state.accounts.filter((a) => !a.is_archived)[0]
+    await page.getByRole('link', { name: new RegExp(accFirst.name) }).first().click()
+    await page.waitForURL(new RegExp('/accounts/' + accFirst.id))
+    check('cada tarjeta del carrusel abre su cuenta', page.url().includes(accFirst.id))
+
+    // Personalización
+    await page.goto(APP + '/')
+    await page.getByRole('link', { name: 'Personalizar el inicio' }).click()
+    await page.waitForURL('**/customize')
+    for (const label of ['Inversiones', 'Próximos movimientos', 'Objetivos']) await page.getByRole('checkbox', { name: new RegExp(label) }).uncheck()
+    await page.getByRole('button', { name: 'Subir Resumen mensual' }).click()
+    await page.getByRole('button', { name: 'Guardar' }).click()
+    await page.waitForURL(APP + '/')
+    const saved = mock.state.dashboardPrefs.layout
+    check('personalizar: se guarda orden y visibilidad por usuario', JSON.stringify(saved.map((m) => [m.id, m.visible])) === JSON.stringify([['net_worth', true], ['monthly_summary', true], ['accounts', true], ['investments', false], ['upcoming', false], ['goals', false], ['recent_transactions', true]]), JSON.stringify(saved))
+    await page.waitForLoadState('networkidle')
+    const yOf = async (sel) => (await page.locator(sel).boundingBox()).y
+    check('el nuevo orden se aplica en el inicio (resumen antes que cuentas)', (await yOf('#summary-title')) < (await yOf('#accounts-title')))
+    check('los módulos ocultos desaparecen', (await page.getByText('Fase 6', { exact: true }).count()) === 0)
+    await page.reload()
+    await page.waitForLoadState('networkidle')
+    check('la personalización persiste al recargar', (await yOf('#summary-title')) < (await yOf('#accounts-title')))
+
+    // Un módulo oculto no hace trabajo: no se pide su cálculo
+    await page.goto(APP + '/customize')
+    await page.getByRole('checkbox', { name: /Patrimonio neto/ }).uncheck()
+    await page.getByRole('button', { name: 'Guardar' }).click()
+    await page.waitForURL(APP + '/')
+    const nwCalls = () => mock.state.rpcLog.filter((c) => c.fn === 'net_worth_history').length
+    const nwBefore = nwCalls()
+    await page.reload()
+    await page.waitForLoadState('networkidle')
+    check('módulo oculto = sin consulta (no se calcula el patrimonio)', nwCalls() === nwBefore && (await page.locator('#nw-title').count()) === 0)
+
+    // Reset
+    await page.goto(APP + '/customize')
+    await page.getByRole('button', { name: /Restablecer/ }).click()
+    await page.waitForURL(APP + '/')
+    check('restablecer devuelve el orden y los 7 módulos por defecto', mock.state.dashboardPrefs.layout.length === 7 && mock.state.dashboardPrefs.layout.every((m) => m.visible) && mock.state.dashboardPrefs.layout[0].id === 'net_worth', JSON.stringify(mock.state.dashboardPrefs.layout))
+
+    // Degradación: si falta la migración, solo falla ese módulo
+    mock.state.failRpc = ['net_worth_history', 'monthly_summary']
+    await page.goto(APP + '/')
+    await page.waitForLoadState('networkidle')
+    const degraded = await page.locator('main').innerText()
+    check('sin la migración 0003: avisa en el módulo y el resto de la portada sigue funcionando', /No se pudo calcular el patrimonio/.test(degraded) && /No se pudo calcular el resumen mensual/.test(degraded) && /Mis cuentas/.test(degraded) && /Últimos movimientos/.test(degraded), degraded.slice(0, 200))
+    mock.state.failRpc = []
+
+    // Oscuro
+    mock.state.preferences.theme = 'dark'
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.goto(APP + '/')
+    await page.waitForLoadState('networkidle')
+    await sleep(400)
+    await page.screenshot({ path: path.join(SHOTS, '14-dashboard-dark.png'), fullPage: true })
+
+    console.log('\n[14] Cerrar sesión limpia el dispositivo')
     await page.goto(APP + '/settings')
     await page.waitForLoadState('networkidle')
     page.once('dialog', (d) => d.accept())

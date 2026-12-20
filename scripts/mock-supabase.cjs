@@ -38,6 +38,10 @@ function createState() {
       { id: uuid(), account_id: cash, category_id: categories[3].id, type: 'expense', status: 'posted', amount: 12.8, description: 'Menú del día', notes: null, tags: [], occurred_on: '2026-12-10', transfer_id: null, transfer_direction: null, created_at: '2026-12-10T13:30:00Z' },
     ],
     transfers: [],
+    dashboardPrefs: { layout: [
+      { id: 'net_worth', visible: true }, { id: 'accounts', visible: true }, { id: 'monthly_summary', visible: true },
+      { id: 'investments', visible: true }, { id: 'upcoming', visible: true }, { id: 'goals', visible: true }, { id: 'recent_transactions', visible: true },
+    ] },
     received: [], // POST de movimientos recibidos (para verificar sincronización)
     log: [],
   }
@@ -71,6 +75,54 @@ function searchTransactions(state, a) {
   const limit = Math.max(1, Math.min(a.p_limit ?? 40, 200))
   const offset = Math.max(0, a.p_offset ?? 0)
   return filtered.slice(offset, offset + limit).map((t) => ({ ...t, total_count: filtered.length, total_income: sum('income'), total_expense: sum('expense') }))
+}
+
+const round2 = (v) => Math.round(v * 100) / 100
+const signed = (t) => (t.type === 'income' ? t.amount : t.type === 'expense' ? -t.amount : t.transfer_direction === 'in' ? t.amount : -t.amount)
+function monthStart(today, back) {
+  let y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7)) - back
+  while (m < 1) { m += 12; y -= 1 }
+  return `${y}-${String(m).padStart(2, '0')}-01`
+}
+function monthEnd(iso) {
+  const y = Number(iso.slice(0, 4)), m = Number(iso.slice(5, 7))
+  return `${iso.slice(0, 8)}${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`
+}
+/** Réplica en JS de net_worth_history (misma semántica que la SQL; la SQL real se prueba en tests/db). */
+function netWorthHistory(state, a) {
+  const months = Math.max(1, Math.min(a.p_months ?? 12, 36))
+  const accounts = state.accounts.filter((x) => !x.is_archived && x.include_in_net_worth && x.currency === 'EUR')
+  const out = []
+  for (let n = months - 1; n >= 0; n--) {
+    const m = monthStart(a.p_today, n)
+    const upto = n === 0 ? null : monthEnd(m)
+    let assets = 0, liabilities = 0, count = 0
+    for (const acc of accounts) {
+      if (upto && acc.initial_balance_date > upto) continue
+      const bal = acc.initial_balance + state.transactions
+        .filter((t) => t.account_id === acc.id && t.status === 'posted' && t.occurred_on >= acc.initial_balance_date && (!upto || t.occurred_on <= upto))
+        .reduce((s, t) => s + signed(t), 0)
+      count++; assets += Math.max(bal, 0); liabilities += Math.max(-bal, 0)
+    }
+    out.push({ month_start: m, is_current: n === 0, accounts: count, assets: round2(assets), liabilities: round2(liabilities) })
+  }
+  return out
+}
+function monthlySummary(state, a) {
+  const months = Math.max(1, Math.min(a.p_months ?? 6, 36))
+  const out = []
+  for (let n = months - 1; n >= 0; n--) {
+    const m = monthStart(a.p_today, n), end = monthEnd(m)
+    let income = 0, expense = 0
+    for (const t of state.transactions) {
+      if (t.status !== 'posted' || (t.type !== 'income' && t.type !== 'expense') || t.occurred_on < m || t.occurred_on > end) continue
+      const acc = state.accounts.find((x) => x.id === t.account_id)
+      if (!acc || !acc.include_in_net_worth || acc.currency !== 'EUR') continue
+      if (t.type === 'income') income += t.amount; else expense += t.amount
+    }
+    out.push({ month_start: m, income: round2(income), expense: round2(expense) })
+  }
+  return out
 }
 
 function startMock(port = 54321) {
@@ -124,7 +176,10 @@ function startMock(port = 54321) {
         const a = JSON.parse(raw || '{}')
         state.rpcLog = state.rpcLog || []
         state.rpcLog.push({ fn, args: a })
+        if ((state.failRpc || []).includes(fn)) return err('PGRST202', 'Could not find the function public.' + fn, 404)
         if (fn === 'search_transactions') return json(200, searchTransactions(state, a))
+        if (fn === 'net_worth_history') return json(200, netWorthHistory(state, a))
+        if (fn === 'monthly_summary') return json(200, monthlySummary(state, a))
         if (fn === 'create_transfer') {
           if (a.p_from_account_id === a.p_to_account_id) return err('23514', 'check violation')
           if (state.transfers.some((t) => t.id === a.p_id)) return json(200, a.p_id)
@@ -148,7 +203,7 @@ function startMock(port = 54321) {
         return err('42883', 'unknown function ' + fn, 404)
       }
 
-      const tables = { accounts: state.accounts, categories: state.categories, transactions: state.transactions, transfers: state.transfers, profiles: [state.profile], user_preferences: [state.preferences] }
+      const tables = { accounts: state.accounts, categories: state.categories, transactions: state.transactions, transfers: state.transfers, profiles: [state.profile], user_preferences: [state.preferences], dashboard_preferences: [state.dashboardPrefs] }
       if (name === 'account_balances') return reply(balances(state))
       const rows = tables[name]
       if (!rows) return json(404, { message: 'unknown table ' + name })
