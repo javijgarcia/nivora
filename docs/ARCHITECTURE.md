@@ -67,6 +67,22 @@ Tablas de fases posteriores (recurrentes, importación, inversiones, deudas, pre
 
 **Frontend:** el inicio se compone de módulos (`lib/dashboard-layout.ts`) en el orden y visibilidad guardados por usuario; un módulo oculto **no ejecuta su consulta**. Si una RPC falla (p. ej. falta aplicar la migración), solo ese módulo muestra un aviso. Las gráficas son SVG propio (sin librería): tooltip por mes (puntero y teclado), tabla alternativa, y con «ocultar saldos» no muestran ni cifras de eje, ni tooltip, ni descripción accesible con importes. Colores de las series validados contra daltonismo y contraste (verde/violeta; tokens `--viz-*`).
 
+### Fase 4 · migración `20261222000004_import.sql` (aditiva)
+- `import_batches` (historial: cuenta, fichero, fuente csv/xlsx, contadores, estado completada/revertida) e `import_rows` (resultado fila a fila: importada / duplicada / rechazada + motivo). Sin `DELETE` desde la app: el historial se conserva.
+- `transactions.import_batch_id` + `import_fingerprint` y **índice único parcial** `(user_id, account_id, import_fingerprint)`.
+- `import_transactions()` — RPC `SECURITY INVOKER`, **una sola transacción**: lote + movimientos + filas, o nada. Idempotente por `p_batch_id` (reenviar devuelve el resultado original). Máx. 10 000 filas; tipo solo `income|expense`.
+- `revert_import()` — borra los movimientos del lote y lo marca revertido (idempotente).
+
+**Decisiones**
+- **El fichero no sale del dispositivo**: se lee y analiza en el navegador (`lib/import/*`); solo viajan a Supabase las filas ya revisadas, con la sesión de la persona y RLS. Límites: 5 MB, 5 000 filas, 60 columnas, celdas de 2 000 caracteres, 40 MB descomprimidos en `.xlsx` (anti *zip bomb*).
+- **Sin SheetJS**: el paquete `xlsx` de npm está abandonado (0.18.5) con vulnerabilidades conocidas. El `.xlsx` se lee con un lector propio mínimo sobre `fflate` 0.8.3 (fijada; la 0.8.4 tenía <2 semanas). `.xls` antiguo no soportado (mensaje claro).
+- **CSV**: UTF-8/UTF-16/Windows-1252, separador `; , tab |` detectado por consistencia, comillas RFC 4180, línea `sep=`.
+- **Mapeo manual** (fecha, descripción +1 opcional, importe único con signo *o* cargo/abono, moneda, d/m/a vs m/d/a, decimales, invertir signo, fila de títulos) con propuesta automática y memoria por formato (localStorage, solo comodidad).
+- **Duplicados**: *exacto* = misma fecha + importe + descripción normalizada (también por huella guardada, aunque editaras el texto); se cuentan ocurrencias, así que dos filas idénticas legítimas del mismo extracto no son duplicado. *Posible* = mismo día e importe con otra descripción (p. ej. lo apuntaste a mano). Ambos quedan **excluidos por defecto** y se pueden incluir a conciencia (se importan sin huella).
+- Huella guardada = `sha256(cuenta|fecha|importe|descripción normalizada)[:32] + '#n'`.
+- **Categorías sugeridas** solo del historial real de la persona (coincidencia exacta o palabra distintiva); nunca inventadas.
+- Importar requiere conexión (como editar/borrar).
+
 ## 3. Flujo offline (lo que pediste)
 
 ```
@@ -99,10 +115,12 @@ Tablas de fases posteriores (recurrentes, importación, inversiones, deudas, pre
 
 Tokens CSS en `globals.css`; los textos de color se ajustan donde la paleta base no llega a 4.5:1 (p. ej. texto de gasto en claro `#B93C3C`, no el coral puro). El texto sobre colores elegidos por el usuario (cuentas, categorías) se calcula por contraste (`lib/color.ts`, con test). Zonas seguras de iOS con `env(safe-area-inset-*)`; `viewport-fit=cover`; campos a 16 px para evitar el zoom de iOS; objetivos táctiles ≥ 44 px; `prefers-reduced-motion` respetado.
 
-## 6. Pruebas (156 + 137)
+## 6. Pruebas (260 + 181)
 
 | Suite | Qué demuestra |
 |---|---|
+| `tests/unit/import` (81) | CSV (separadores, comillas, codificaciones, límites), `.xlsx` real en memoria (fechas, serial 1900/1904, *zip bomb*), fechas/importes sin coma flotante, mapeo, duplicados y ocurrencias, huellas, sugerencias, payload |
+| `tests/db/phase4` (24) | Importación **todo o nada**, idempotencia, huella única, RLS, `anon`, historial sin DELETE, `revert_import` (saldo restaurado), cuentas con importaciones no borrables |
 | `tests/db/phase3` (12) | Patrimonio mes a mes (cuenta nueva, pendientes, fecha futura, traspaso a cuenta excluida, archivadas); **el punto actual = `account_balances`**; resumen mensual (límites de mes, meses vacíos); RLS/anon; validación del layout |
 | `tests/db/phase2` (25) | La migración 2 **sobre una base con datos de la Fase 1**; etiquetas; jerarquía y tipo de categorías; categoría↔tipo; búsqueda (mayúsculas, notas, etiquetas, `%`/`_` literales, filtros, padre+hijas, totales solo *posted*, paginación con totales globales, límites, RLS, `anon`); `update_transfer` (conciliación, atomicidad, ajeno); archivar/borrar cuentas |
 | `tests/db` (18) | Alta de usuario; **RLS**: un usuario no ve/edita/borra lo ajeno; FK compuestas; `anon` sin acceso; saldos conciliados; traspasos atómicos e idempotentes; restricciones; precisión decimal |
@@ -111,10 +129,10 @@ Tokens CSS en `globals.css`; los textos de color se ajustan donde la paleta base
 | `tests/unit/dates`, `color` | Zonas horarias, fechas válidas, anti open-redirect, contraste AA |
 | `tests/unit/dashboard` (12) | Layout (normalización, huecos, duplicados), patrimonio y variación en céntimos exactos, tasa de ahorro |
 | `tests/unit/activity-filters`, `schemas` | Parseo defensivo de la URL, rangos rápidos (bisiesto, cambio de año), etiquetas, esquemas de traspaso/categoría |
-| `npm run test:e2e` (137) | App real en Chromium/iPhone: rutas protegidas, saldos, ocultar saldos, registro online, **registro sin red + persistencia + sincronización**, qué cachea el SW, cabeceras, cuentas, tema, cierre de sesión |
+| `npm run test:e2e` (181) | App real en Chromium/iPhone: rutas protegidas, saldos, ocultar saldos, registro online, **registro sin red + persistencia + sincronización**, qué cachea el SW, cabeceras, cuentas, tema, cierre de sesión |
 
 **Qué NO cubren:** Safari/iOS reales, un proyecto Supabase real (el e2e usa un simulador; RLS se prueba aparte con Postgres real), el despliegue en Vercel.
 
 ## 7. Hoja de ruta
 
-✅ Fase 2 finanzas básicas ✅ 3 dashboard → 4 importación CSV/Excel → 5 recurrentes, calendario, presupuestos, objetivos → 6 deudas e inversiones (acciones, cripto, fondos manuales) → 7 informes, exportación, copias → 8 lanzamiento.
+✅ Fase 2 finanzas básicas ✅ 3 dashboard ✅ 4 importación CSV/Excel → 5 recurrentes, calendario, presupuestos, objetivos → 6 deudas e inversiones (acciones, cripto, fondos manuales) → 7 informes, exportación, copias → 8 lanzamiento.

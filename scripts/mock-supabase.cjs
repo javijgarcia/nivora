@@ -38,6 +38,8 @@ function createState() {
       { id: uuid(), account_id: cash, category_id: categories[3].id, type: 'expense', status: 'posted', amount: 12.8, description: 'Menú del día', notes: null, tags: [], occurred_on: '2026-12-10', transfer_id: null, transfer_direction: null, created_at: '2026-12-10T13:30:00Z' },
     ],
     transfers: [],
+    importBatches: [],
+    importRows: [],
     dashboardPrefs: { layout: [
       { id: 'net_worth', visible: true }, { id: 'accounts', visible: true }, { id: 'monthly_summary', visible: true },
       { id: 'investments', visible: true }, { id: 'upcoming', visible: true }, { id: 'goals', visible: true }, { id: 'recent_transactions', visible: true },
@@ -200,10 +202,46 @@ function startMock(port = 54321) {
           }
           res.writeHead(204); return res.end()
         }
+        if (fn === 'import_transactions') {
+          const done = state.importBatches.find((b) => b.id === a.p_batch_id)
+          if (done) return json(200, { batch_id: done.id, imported: done.imported_count, duplicates: done.duplicate_count, rejected: done.rejected_count, already_done: true })
+          const account = state.accounts.find((x) => x.id === a.p_account_id && !x.is_archived)
+          if (!account) return err('23503', 'account not found or archived')
+          const rowsIn = a.p_rows || [], skipped = a.p_skipped || []
+          if (rowsIn.length + skipped.length === 0) return err('22023', 'nothing to import')
+          // todo o nada: validar TODO antes de tocar el estado
+          const fps = new Set(state.transactions.filter((t) => t.account_id === a.p_account_id && t.import_fingerprint).map((t) => t.import_fingerprint))
+          for (const r of rowsIn) {
+            if (!['income', 'expense'].includes(r.type) || !(Number(r.amount) > 0)) return err('22023', 'invalid row')
+            const cat = r.category_id && state.categories.find((c) => c.id === r.category_id)
+            if (cat && cat.kind !== r.type) return err('23514', 'category kind does not match transaction type')
+            if (r.fingerprint) { if (fps.has(r.fingerprint)) return err('23505', 'duplicate key value violates unique constraint', 409); fps.add(r.fingerprint) }
+          }
+          if (state.failImport) return err('XX000', 'boom', 500)
+          const batch = { id: a.p_batch_id, account_id: a.p_account_id, source: a.p_source, file_name: a.p_file_name, status: 'completed', total_rows: rowsIn.length + skipped.length, imported_count: rowsIn.length, duplicate_count: skipped.filter((x) => x.status === 'duplicate').length, rejected_count: skipped.filter((x) => x.status === 'rejected').length, created_at: new Date().toISOString(), reverted_at: null }
+          state.importBatches.push(batch)
+          for (const r of rowsIn) {
+            const id = uuid()
+            state.transactions.push({ id, account_id: a.p_account_id, category_id: r.category_id || null, type: r.type, status: 'posted', amount: Number(r.amount), description: String(r.description || '').slice(0, 200), notes: null, tags: [], occurred_on: r.date, transfer_id: null, transfer_direction: null, created_at: new Date().toISOString(), import_batch_id: a.p_batch_id, import_fingerprint: r.fingerprint || null })
+            state.importRows.push({ id: state.importRows.length + 1, batch_id: a.p_batch_id, row_number: r.row, status: 'imported', reason: null, occurred_on: r.date, amount: r.type === 'expense' ? -Number(r.amount) : Number(r.amount), description: r.description || '', transaction_id: id })
+          }
+          for (const r of skipped) state.importRows.push({ id: state.importRows.length + 1, batch_id: a.p_batch_id, row_number: r.row, status: r.status, reason: r.reason || null, occurred_on: r.date || null, amount: r.amount == null ? null : Number(r.amount), description: r.description || '', transaction_id: null })
+          return json(200, { batch_id: a.p_batch_id, imported: rowsIn.length, duplicates: batch.duplicate_count, rejected: batch.rejected_count, already_done: false })
+        }
+        if (fn === 'revert_import') {
+          const b = state.importBatches.find((x) => x.id === a.p_batch_id)
+          if (!b) return err('P0002', 'import not found', 404)
+          if (b.status === 'reverted') return json(200, 0)
+          const gone = state.transactions.filter((t) => t.import_batch_id === b.id)
+          state.transactions = state.transactions.filter((t) => t.import_batch_id !== b.id)
+          for (const r of state.importRows) if (gone.some((t) => t.id === r.transaction_id)) r.transaction_id = null
+          b.status = 'reverted'; b.reverted_at = new Date().toISOString()
+          return json(200, gone.length)
+        }
         return err('42883', 'unknown function ' + fn, 404)
       }
 
-      const tables = { accounts: state.accounts, categories: state.categories, transactions: state.transactions, transfers: state.transfers, profiles: [state.profile], user_preferences: [state.preferences], dashboard_preferences: [state.dashboardPrefs] }
+      const tables = { accounts: state.accounts, categories: state.categories, transactions: state.transactions, transfers: state.transfers, import_batches: state.importBatches, import_rows: state.importRows, profiles: [state.profile], user_preferences: [state.preferences], dashboard_preferences: [state.dashboardPrefs] }
       if (name === 'account_balances') return reply(balances(state))
       const rows = tables[name]
       if (!rows) return json(404, { message: 'unknown table ' + name })
@@ -217,6 +255,9 @@ function startMock(port = 54321) {
           const cur = row[k]
           if (op === 'eq' && String(cur) !== val) return false
           if (op === 'neq' && String(cur) === val) return false
+          if (op === 'gte' && !(cur >= val)) return false
+          if (op === 'lte' && !(cur <= val)) return false
+          if (op === 'not' && val === 'is.null' && (cur === null || cur === undefined)) return false
           if (op === 'is' && !(val === 'null' ? cur === null || cur === undefined : String(cur) === val)) return false
         }
         return true
@@ -229,8 +270,9 @@ function startMock(port = 54321) {
           const keys = order.split(',').map((o) => { const [c, d] = o.split('.'); return [c, d === 'desc' ? -1 : 1] })
           out = [...out].sort((x, y) => { for (const [c, d] of keys) { const xv = x[c] ?? '', yv = y[c] ?? ''; if (xv < yv) return -d; if (xv > yv) return d } return 0 })
         }
+        const offset = Number(url.searchParams.get('offset') || 0)
         const limit = url.searchParams.get('limit')
-        if (limit) out = out.slice(0, Number(limit))
+        out = out.slice(offset, limit ? offset + Number(limit) : undefined)
         return reply(out)
       }
 

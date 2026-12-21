@@ -632,7 +632,201 @@ async function main() {
     await sleep(400)
     await page.screenshot({ path: path.join(SHOTS, '14-dashboard-dark.png'), fullPage: true })
 
-    console.log('\n[14] Cerrar sesión limpia el dispositivo')
+    console.log('\n[14] Fase 4 · importación CSV/Excel (mapeo, duplicados, revisión, atomicidad, historial, deshacer)')
+    {
+      const { zipSync, strToU8 } = require('fflate')
+      const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'nivora-import-'))
+      const bbva = mock.state.accounts[0]
+      const cash = mock.state.accounts[1]
+      const alimentacion = mock.state.categories.find((c) => c.name === 'Alimentación')
+      const nomina = mock.state.categories.find((c) => c.name === 'Nómina')
+      const ocio = mock.state.categories.find((c) => c.name === 'Ocio')
+      const seed = (o) => mock.state.transactions.push({ id: require('node:crypto').randomUUID(), status: 'posted', notes: null, tags: [], transfer_id: null, transfer_direction: null, created_at: new Date().toISOString(), ...o })
+      seed({ account_id: bbva.id, category_id: nomina.id, type: 'income', amount: 1234.56, description: 'Nómina extracto', occurred_on: '2026-11-10' })
+      seed({ account_id: bbva.id, category_id: alimentacion.id, type: 'expense', amount: 77.77, description: 'Compra Mercadona', occurred_on: '2026-11-11' })
+      const importedTx = () => mock.state.transactions.filter((t) => t.import_batch_id)
+
+      const csv = [
+        'Banco Demo - Extracto de cuenta;;;',
+        'Fecha;Concepto;Importe;Saldo',
+        '10/11/2026;NÓMINA EXTRACTO;1.234,56;2.500,00',
+        '11/11/2026;MERCADONA SUPERMERCADOS;-77,77;2.422,23',
+        '12/11/2026;Cafetería Luna;-1,37;2.420,86',
+        '12/11/2026;Cafetería Luna;-1,37;2.419,49',
+        '13/11/2026;Spotify;-10,91;2.408,58',
+        '14/11/2026;Bizum de Ana;25,43;2.434,01',
+        '15/11/2026;;-5,19;2.428,82',
+        ';Total;;',
+        '31/02/2026;Fecha mala;-1,00;0',
+      ].join('\r\n')
+      const csvPath = path.join(tmp, 'extracto-banco.csv')
+      fs.writeFileSync(csvPath, Buffer.from(csv, 'latin1')) // Windows-1252, como muchos bancos
+
+      // --- historial vacío y acceso
+      await page.goto(APP + '/imports')
+      await page.waitForLoadState('networkidle')
+      check('historial vacío con llamada a la acción', /Aún no has importado nada/.test(await page.locator('main').innerText()))
+      await page.goto(APP + '/settings')
+      check('Ajustes enlaza con «Importar movimientos»', (await page.getByRole('link', { name: /Importar movimientos/ }).count()) === 1)
+      await page.goto(APP + '/activity')
+      check('Actividad tiene el botón Importar', (await page.getByRole('link', { name: /Importar/ }).count()) >= 1)
+
+      // --- ficheros inválidos
+      await page.goto(APP + '/imports/new')
+      await page.waitForLoadState('networkidle')
+      const bad = async (name, bytes, expected) => {
+        const f = path.join(tmp, name)
+        fs.writeFileSync(f, bytes)
+        await page.setInputFiles('#imp-file', f)
+        const ok = await waitFor(async () => expected.test(await page.locator('main').innerText()), { timeout: 8000 })
+        check(`fichero inválido «${name}» → mensaje claro y no avanza`, !!ok && (await page.locator('#map-date').count()) === 0, (await page.locator('main').innerText()).slice(0, 160))
+      }
+      await bad('antiguo.xls', Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(100)]), /\.xls no está soportado/)
+      await bad('comillas.csv', Buffer.from('a;b\n1;"2\n3;4'), /comillas sin cerrar/)
+      await bad('vacio.csv', Buffer.alloc(0), /vacío/)
+      await bad('grande.csv', Buffer.alloc(5 * 1024 * 1024 + 1, 97), /5 MB/)
+      await bad('roto.xlsx', Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(50, 1)]), /Excel/)
+
+      // --- flujo completo con CSV
+      await page.setInputFiles('#imp-file', csvPath)
+      await page.locator('#map-date').waitFor({ timeout: 10000 })
+      check('paso 2: detecta la fila de títulos tras el preámbulo', (await page.locator('#map-header').inputValue()) === '1')
+      check('paso 2: propone fecha, concepto e importe (y NO el saldo)', (await page.locator('#map-date').inputValue()) === '0' && (await page.locator('#map-description').inputValue()) === '1' && (await page.locator('#map-amount').inputValue()) === '2')
+      const prev = await page.getByTestId('mapping-preview').innerText()
+      check('previsualización: acentos de Windows-1252, importes con coma y rechazos visibles', /NÓMINA EXTRACTO/.test(prev) && /1234,56|1\.234,56/.test(prev) && /-77,77/.test(prev.replace(/\u2212/g, '-')), prev.slice(0, 200))
+      const mapText = await page.locator('main').innerText()
+      check('previsualización: cuenta filas válidas y con problemas', /7\s*filas válidas/.test(mapText) && /2\s*con problemas/.test(mapText), mapText.match(/\d+\s*filas válidas[^\n]*/)?.[0])
+      await page.screenshot({ path: path.join(SHOTS, '15-import-mapping.png'), fullPage: true })
+
+      await page.getByRole('button', { name: 'Continuar' }).click()
+      await page.getByTestId('review-list').waitFor({ timeout: 10000 })
+      const summary = await page.getByTestId('review-summary').innerText()
+      check('revisión: 5 a importar, 1 duplicado exacto, 1 posible, 2 rechazados', /Se importarán\s*5/.test(summary) && /1 exactos y 1 posibles/.test(summary) && /rechazados: 2/.test(summary), summary)
+      check('revisión: las dos filas idénticas del mismo extracto NO se toman por duplicado', (await page.getByLabel('Descripción de la fila 5').inputValue()) === 'Cafetería Luna' && (await page.getByLabel('Descripción de la fila 6').inputValue()) === 'Cafetería Luna')
+      await page.getByRole('tab', { name: /Duplicados/ }).click()
+      const dupText = await page.getByTestId('review-list').innerText()
+      check('duplicado exacto: explica con qué movimiento coincide', /Duplicado: Ya existe un movimiento igual/.test(dupText) && /Nómina extracto/.test(dupText), dupText.slice(0, 300))
+      check('posible duplicado: mismo día e importe, con el movimiento manual a la vista y excluido por defecto', /Posible duplicado/.test(dupText) && /Compra Mercadona/.test(dupText) && (await page.getByLabel('Importar fila 4').isChecked()) === false)
+      check('categoría sugerida a partir del historial real (Mercadona → Alimentación)', (await page.getByLabel('Categoría de la fila 4').inputValue()) === alimentacion.id)
+      await page.getByRole('tab', { name: /Rechazados/ }).click()
+      const rejText = await page.getByTestId('review-list').innerText()
+      check('rechazados: sin fecha y fecha imposible, con su motivo', /Falta la fecha/.test(rejText) && /Fecha no válida: «31\/02\/2026»/.test(rejText))
+      await page.getByRole('tab', { name: /Nuevos/ }).click()
+      await page.getByLabel('Descripción de la fila 7').fill('Spotify Premium')
+      await page.getByLabel('Categoría de la fila 7').selectOption({ label: 'Ocio' })
+      await page.screenshot({ path: path.join(SHOTS, '16-import-review.png'), fullPage: true })
+
+      // fallo del servidor: todo o nada + reintento seguro con el mismo lote
+      mock.state.failImport = true
+      const before = mock.state.transactions.length
+      await page.getByRole('button', { name: 'Importar 5' }).first().click()
+      const failMsg = await waitFor(async () => /No se pudo completar la importación\. No se ha importado nada/.test(await page.locator('main').innerText()), { timeout: 8000 })
+      check('si el servidor falla: mensaje claro y NADA importado (sin parciales)', !!failMsg && mock.state.transactions.length === before && mock.state.importBatches.length === 0)
+      mock.state.failImport = false
+      await page.getByRole('button', { name: 'Importar 5' }).first().click()
+      await page.getByTestId('import-result').waitFor({ timeout: 10000 })
+      const calls = mock.state.rpcLog.filter((r) => r.fn === 'import_transactions')
+      check('el reintento reutiliza el mismo identificador de lote (idempotente)', calls.length === 2 && calls[0].args.p_batch_id === calls[1].args.p_batch_id)
+      check('resumen: 5 importados, 2 duplicados omitidos, 2 rechazados', (await page.getByTestId('result-imported').innerText()) === '5' && (await page.getByTestId('result-duplicates').innerText()) === '2' && (await page.getByTestId('result-rejected').innerText()) === '2')
+
+      const imp = importedTx()
+      const byDesc = (d) => imp.filter((t) => t.description === d)
+      check('en la base: 5 movimientos nuevos en la cuenta elegida, todos contabilizados', imp.length === 5 && imp.every((t) => t.account_id === bbva.id && t.status === 'posted'))
+      check('importes exactos (coma decimal → céntimos) y tipos por signo', byDesc('Cafetería Luna').length === 2 && byDesc('Cafetería Luna').every((t) => t.type === 'expense' && t.amount === 1.37) && byDesc('Bizum de Ana')[0].type === 'income' && byDesc('Bizum de Ana')[0].amount === 25.43)
+      check('edición respetada (descripción y categoría) y fila sin descripción importada', byDesc('Spotify Premium')[0]?.category_id === ocio.id && imp.some((t) => t.description === '' && t.amount === 5.19))
+      check('las dos filas idénticas tienen huellas distintas (#1 y #2)', new Set(byDesc('Cafetería Luna').map((t) => t.import_fingerprint)).size === 2 && byDesc('Cafetería Luna').every((t) => /^[0-9a-f]{32}#[12]$/.test(t.import_fingerprint)))
+      check('no se tocó el movimiento manual posible duplicado', mock.state.transactions.filter((t) => t.description === 'Compra Mercadona' && t.amount === 77.77).length === 1)
+      const batch1 = mock.state.importBatches[0]
+      check('lote registrado con contadores y fuente', batch1 && batch1.source === 'csv' && batch1.file_name === 'extracto-banco.csv' && batch1.total_rows === 9 && batch1.imported_count === 5 && batch1.duplicate_count === 2 && batch1.rejected_count === 2)
+
+      // --- historial
+      await page.getByRole('link', { name: 'Ver el detalle fila a fila' }).click()
+      await page.waitForURL('**/imports/' + batch1.id)
+      const det = await page.locator('main').innerText()
+      check('detalle: nombre de fichero, cuenta y 9 filas con su estado', /extracto-banco\.csv/.test(det) && new RegExp(bbva.name).test(det) && (await page.getByTestId('import-rows').locator('li').count()) === 9, det.slice(0, 300) + ' n=' + (await page.getByTestId('import-rows').locator('li').count()))
+      await page.getByRole('link', { name: 'Rechazadas' }).click()
+      await page.waitForURL('**status=rejected')
+      const rj = await page.getByTestId('import-rows').innerText()
+      check('detalle: filtro de rechazadas con sus motivos', /Falta la fecha/.test(rj) && /Fecha no válida/.test(rj) && (await page.getByTestId('import-rows').locator('li').count()) === 2)
+      await page.goto(APP + '/imports')
+      const hist = await page.getByTestId('import-history').innerText()
+      check('historial lista la importación con sus cifras', /extracto-banco\.csv/.test(hist) && /5 importados · 2 duplicados · 2 rechazados/.test(hist) && /Completada/.test(hist), hist)
+      await page.screenshot({ path: path.join(SHOTS, '17-import-history.png'), fullPage: true })
+
+      // --- reimportar el MISMO fichero: nada nuevo
+      await page.goto(APP + '/imports/new')
+      await page.setInputFiles('#imp-file', csvPath)
+      await page.locator('#map-date').waitFor({ timeout: 10000 })
+      check('el mapeo se recuerda para el mismo formato de banco', (await page.locator('#map-amount').inputValue()) === '2' && (await page.locator('#map-header').inputValue()) === '1')
+      await page.getByRole('button', { name: 'Continuar' }).click()
+      await page.getByTestId('review-summary').waitFor({ timeout: 10000 })
+      const s2 = await page.getByTestId('review-summary').innerText()
+      check('reimportar el mismo extracto: 0 a importar (6 exactos + 1 posible)', /Se importarán\s*0/.test(s2) && /6 exactos y 1 posibles/.test(s2), s2)
+      check('con 0 a importar el botón de confirmar está desactivado', await page.getByRole('button', { name: 'Importar 0' }).first().isDisabled())
+      // forzar un posible duplicado a conciencia
+      await page.getByRole('tab', { name: /Duplicados/ }).click()
+      await page.getByLabel('Importar fila 4').check()
+      check('forzar un duplicado avisa de que se ha incluido a mano', /marcado como duplicado/.test(await page.locator('main').innerText()))
+      await page.getByRole('button', { name: 'Importar 1' }).first().click()
+      await page.getByTestId('import-result').waitFor({ timeout: 10000 })
+      const forcedTx = mock.state.transactions.find((t) => t.import_batch_id === mock.state.importBatches[1].id)
+      check('duplicado forzado: se importa sin huella (no choca con la existente)', forcedTx && forcedTx.import_fingerprint === null && importedTx().length === 6)
+
+      // --- Excel real (.xlsx) con cargo/abono, fechas de Excel y 3 hojas
+      const serial = (iso) => Math.round((Date.parse(iso + 'T00:00:00Z') - Date.UTC(1899, 11, 30)) / 86400000)
+      const is = (ref, t) => `<c r="${ref}" t="inlineStr"><is><t>${t}</t></is></c>`
+      const xlsx = zipSync({
+        'xl/workbook.xml': strToU8('<workbook xmlns:r="x"><sheets><sheet name="Movimientos" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+        'xl/_rels/workbook.xml.rels': strToU8('<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'),
+        'xl/styles.xml': strToU8('<styleSheet><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>'),
+        'xl/worksheets/sheet1.xml': strToU8(`<worksheet><sheetData>
+          <row r="1">${is('A1', 'Fecha')}${is('B1', 'Descripción')}${is('C1', 'Cargo')}${is('D1', 'Abono')}${is('E1', 'Saldo')}</row>
+          <row r="2"><c r="A2" s="1"><v>${serial('2026-11-16')}</v></c>${is('B2', 'Tienda Ñandú')}<c r="C2"><v>8.4</v></c><c r="E2"><v>41.6</v></c></row>
+          <row r="3"><c r="A3" s="1"><v>${serial('2026-11-17')}</v></c>${is('B3', 'Ingreso efectivo')}<c r="D3"><v>100</v></c><c r="E3"><v>141.6</v></c></row>
+          <row r="4"><c r="A4" s="1"><v>${serial('2026-11-18')}</v></c>${is('B4', 'Gasolina')}<c r="C4"><v>40.05</v></c><c r="E4"><v>101.55</v></c></row>
+        </sheetData></worksheet>`),
+      })
+      const xlsxPath = path.join(tmp, 'efectivo.xlsx')
+      fs.writeFileSync(xlsxPath, Buffer.from(xlsx))
+      await page.goto(APP + '/imports/new')
+      await page.waitForLoadState('networkidle')
+      await page.locator('#imp-account').selectOption(cash.id)
+      await page.setInputFiles('#imp-file', xlsxPath)
+      await page.locator('#map-date').waitFor({ timeout: 10000 })
+      check('Excel: detecta cargo/abono separados y no usa el saldo', (await page.getByRole('radio', { name: 'Cargo y abono aparte' }).getAttribute('aria-checked')) === 'true' && (await page.locator('#map-debit').inputValue()) === '2' && (await page.locator('#map-credit').inputValue()) === '3')
+      const xprev = await page.getByTestId('mapping-preview').innerText()
+      check('Excel: las fechas de Excel se leen como fechas reales', /2026-11-16/.test(xprev) && /2026-11-17/.test(xprev) && /Tienda Ñandú/.test(xprev), xprev.slice(0, 200))
+      await page.getByRole('button', { name: 'Continuar' }).click()
+      await page.getByTestId('review-list').waitFor({ timeout: 10000 })
+      await page.getByRole('button', { name: 'Importar 3' }).first().click()
+      await page.getByTestId('import-result').waitFor({ timeout: 10000 })
+      const xl = mock.state.transactions.filter((t) => t.import_batch_id === mock.state.importBatches[2].id).sort((a, b) => a.occurred_on.localeCompare(b.occurred_on))
+      check('Excel: cargos → gasto, abonos → ingreso, céntimos exactos (40,05 sin error de coma flotante)', xl.length === 3 && xl[0].type === 'expense' && xl[0].amount === 8.4 && xl[1].type === 'income' && xl[1].amount === 100 && xl[2].amount === 40.05 && xl.every((t) => t.account_id === cash.id), JSON.stringify(xl.map((t) => [t.type, t.amount])))
+      check('Excel: el lote queda como xlsx', mock.state.importBatches[2].source === 'xlsx')
+
+      // --- deshacer la primera importación
+      await page.goto(APP + '/imports/' + batch1.id)
+      await page.getByRole('button', { name: 'Deshacer esta importación' }).click()
+      check('deshacer pide confirmación explícita', /Se borrarán los movimientos importados/.test(await page.locator('main').innerText()))
+      await page.getByRole('button', { name: 'Sí, deshacer' }).click()
+      await page.waitForURL('**reverted=1')
+      check('deshacer: borra los movimientos del lote y conserva el registro', mock.state.transactions.filter((t) => t.import_batch_id === batch1.id).length === 0 && batch1.status === 'reverted' && mock.state.importRows.filter((r) => r.batch_id === batch1.id).length === 9)
+      check('tras deshacer se avisa y desaparece el botón', /Importación revertida/.test(await page.locator('main').innerText()) && (await page.getByRole('button', { name: 'Deshacer esta importación' }).count()) === 0)
+      await page.goto(APP + '/imports')
+      check('el historial marca la importación como revertida', /Revertida/.test(await page.getByTestId('import-history').innerText()))
+
+      // --- sin conexión: avisa y no deja confirmar
+      await page.goto(APP + '/imports/new')
+      await page.waitForLoadState('networkidle')
+      await context.setOffline(true)
+      await page.evaluate(() => window.dispatchEvent(new Event('offline')))
+      check('sin conexión: avisa de que importar necesita red', await waitFor(async () => /Importar necesita conexión/.test(await page.locator('main').innerText()), { timeout: 5000 }))
+      await context.setOffline(false)
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+
+    console.log('\n[15] Cerrar sesión limpia el dispositivo')
     await page.goto(APP + '/settings')
     await page.waitForLoadState('networkidle')
     page.once('dialog', (d) => d.accept())

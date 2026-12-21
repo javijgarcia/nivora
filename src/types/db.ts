@@ -80,3 +80,32 @@ export interface TransferRow {
   occurred_on: string
   notes: string | null
 }
+
+export type ImportStatus = 'completed' | 'reverted'
+export type ImportRowStatus = 'imported' | 'duplicate' | 'rejected'
+
+export interface ImportBatchRow {
+  id: string
+  account_id: string
+  source: 'csv' | 'xlsx'
+  file_name: string
+  status: ImportStatus
+  total_rows: number
+  imported_count: number
+  duplicate_count: number
+  rejected_count: number
+  created_at: string
+  reverted_at: string | null
+}
+
+export interface ImportRowRow {
+  id: number
+  batch_id: string
+  row_number: number
+  status: ImportRowStatus
+  reason: string | null
+  occurred_on: string | null
+  amount: number | null
+  description: string | null
+  transaction_id: string | null
+}

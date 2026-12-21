@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { ChevronLeft, ChevronRight, SearchX } from 'lucide-react'
+import { ChevronLeft, ChevronRight, SearchX, Upload } from 'lucide-react'
 import { EmptyState, Page, PageHeader } from '@/components/layout/page-header'
 import { buttonClasses } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -40,7 +40,15 @@ export default async function ActivityPage({
 
   return (
     <Page>
-      <PageHeader title="Actividad" subtitle="Busca, filtra y edita tus movimientos" />
+      <PageHeader
+        title="Actividad"
+        subtitle="Busca, filtra y edita tus movimientos"
+        actions={
+          <Link href="/imports/new" className={buttonClasses('secondary', 'sm')}>
+            <Upload className="size-4" aria-hidden="true" /> Importar
+          </Link>
+        }
+      />
       <PendingList userId={user?.id ?? null} timeZone={profile.timezone} />
       <ActivityFiltersForm filters={filters} accounts={accounts} categories={categories} today={today} />
 

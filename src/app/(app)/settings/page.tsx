@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { ChevronRight, Tags } from 'lucide-react'
+import { ChevronRight, FileUp, Tags } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Page, PageHeader } from '@/components/layout/page-header'
 import {
@@ -34,11 +34,21 @@ export default async function SettingsPage() {
             <ChevronRight className="size-5 text-muted" aria-hidden="true" />
           </Card>
         </Link>
+        <Link href="/imports" className="block">
+          <Card className="flex min-h-14 items-center gap-3">
+            <FileUp className="size-5 text-muted" aria-hidden="true" />
+            <span className="flex-1">
+              <span className="block font-semibold">Importar movimientos</span>
+              <span className="block text-sm text-muted">Extractos CSV y Excel · historial</span>
+            </span>
+            <ChevronRight className="size-5 text-muted" aria-hidden="true" />
+          </Card>
+        </Link>
         <AppearancePanel initialTheme={preferences.theme} />
         <PrivacyPanel initialAutoHide={preferences.auto_hide_on_open} />
         <OfflinePanel />
         <AccountPanel userId={user!.id} />
-        <p className="pb-2 text-center text-xs text-muted">NIVORA v0.2 · Fase 2 · Tu dinero. Tu visión. Tu control.</p>
+        <p className="pb-2 text-center text-xs text-muted">NIVORA v0.4 · Fase 4 · Tu dinero. Tu visión. Tu control.</p>
       </div>
     </Page>
   )

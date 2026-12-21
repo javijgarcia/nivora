@@ -29,6 +29,10 @@ Todo con planes gratuitos. Tiempo estimado: 20–30 min.
 
 Mismo procedimiento: *SQL Editor* → pega `supabase/migrations/20261221000003_dashboard.sql` → **Run** (aditiva). Aplícala antes de desplegar. Si despliegas antes, el inicio sigue funcionando pero los módulos de patrimonio y resumen mostrarán un aviso hasta que la apliques. Requiere haber aplicado antes la 0002.
 
+### 1d. Actualizar a la Fase 4
+
+*SQL Editor* → pega `supabase/migrations/20261222000004_import.sql` → **Run** (aditiva; requiere la 0002 y la 0003). Aplícala **antes** de desplegar: sin ella, `/imports` mostrará error al cargar. Orden de las tres: 0002 → 0003 → 0004. No hay variables de entorno nuevas ni claves nuevas.
+
 ## 2. Variables de entorno
 
 ```bash

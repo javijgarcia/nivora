@@ -4,7 +4,7 @@
 
 Aplicación de finanzas personales (PWA) con Next.js 16, Supabase y Vercel. Pensada para instalarse en el iPhone y **registrar movimientos aunque no haya internet**.
 
-**Estado: Fase 3 — Dashboard (v0.3).** Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para el diseño completo y [docs/SETUP.md](docs/SETUP.md) para ponerla en marcha.
+**Estado: Fase 4 — Importación CSV/Excel (v0.4).** Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para el diseño completo y [docs/SETUP.md](docs/SETUP.md) para ponerla en marcha.
 
 ## Qué incluye la Fase 1
 
@@ -30,6 +30,9 @@ Aplicación de finanzas personales (PWA) con Next.js 16, Supabase y Vercel. Pens
 | Subcategorías en el registro rápido y en filtros | ✅ |
 | Cuentas: editar, archivar/restaurar, borrar si están vacías, ficha con ingresos/gastos del mes | ✅ |
 | Categorías: crear, editar, icono y color, reordenar, archivar, borrar (los movimientos se conservan) | ✅ |
+
+## Qué añade la Fase 4
+Importación de extractos bancarios CSV y Excel (.xlsx): cuenta de destino → fichero → mapeo de columnas → revisión (duplicados, categorías sugeridas, edición) → confirmación atómica → resumen. Historial de importaciones con detalle fila a fila y «deshacer». Migración `20261222000004_import.sql`.
 
 ## Qué añade la Fase 3
 
