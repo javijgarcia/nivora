@@ -38,6 +38,10 @@ function sessionCookie(mock) {
   return { name: 'sb-127-auth-token', value, domain: 'localhost', path: '/', httpOnly: false, secure: false, sameSite: 'Lax' }
 }
 
+async function rpcPost(fn, args) {
+  return (await fetch(`http://127.0.0.1:54321/rest/v1/rpc/${fn}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args) })).json()
+}
+
 async function outboxRows(page) {
   return page.evaluate(
     () => new Promise((resolve, reject) => {
@@ -525,7 +529,7 @@ async function main() {
 
     await page.emulateMedia({ colorScheme: 'light' })
     mock.state.preferences.theme = 'light'
-    await page.goto(APP + '/')
+    await page.goto(APP + '/wealth')
     await page.waitForLoadState('networkidle')
     const hero = page.locator('#nw-title').locator('xpath=..')
     let heroText = (await hero.innerText()).replace(/\u00a0/g, ' ')
@@ -535,6 +539,7 @@ async function main() {
     check('variación respecto al mes anterior (importe y %)', heroText.includes(eur(Math.abs(delta))) && heroText.includes(pct.format((delta / Math.abs(prevNw.net)) * 100) + ' %') && /respecto al mes anterior/.test(heroText), `esperado ${eur(delta)} · ${heroText.slice(0, 300)}`)
     const nwSvg = hero.locator('svg[role="img"]')
     check('gráfica de evolución del patrimonio (12 meses) con descripción accesible', /Evolución del patrimonio neto/.test((await nwSvg.getAttribute('aria-label')) || ''))
+    await nwSvg.evaluate((el) => el.scrollIntoView({ block: 'center' }))
     const box = await nwSvg.boundingBox()
     await page.mouse.move(box.x + 3, box.y + box.height / 2)
     const janNet = netAt('2026-01-31')
@@ -546,6 +551,8 @@ async function main() {
     check('tabla alternativa con 12 meses', (await page.getByRole('table', { name: 'Patrimonio neto a final de cada mes' }).locator('tbody tr').count()) === 12)
     await page.screenshot({ path: path.join(SHOTS, '13-dashboard-light.png'), fullPage: true })
 
+    await page.goto(APP + '/')
+    await page.waitForLoadState('networkidle')
     const monthName = new Intl.DateTimeFormat('es-ES', { timeZone: 'UTC', month: 'long' }).format(new Date(todayMadrid.slice(0, 7) + '-01T00:00:00Z'))
     const summary = page.locator('#summary-title').locator('xpath=ancestor::section')
     await page.locator('#summary-title').scrollIntoViewIfNeeded()
@@ -569,10 +576,18 @@ async function main() {
     check('ocultar saldos: ningún importe (patrimonio, activos, resumen) en pantalla', !hiddenHome.includes(eur(nowNw.net)) && !hiddenHome.includes(eur(mIncome)) && !hiddenHome.includes(eur(mExpense)), hiddenHome.slice(0, 300))
     const svgTexts = await page.locator('main svg text').allInnerTexts()
     check('ocultar saldos: el eje de la gráfica no muestra cifras', svgTexts.every((t) => !/\d/.test(t)), JSON.stringify(svgTexts))
+    await page.goto(APP + '/wealth')
+    await page.waitForLoadState('networkidle')
+    await nwSvg.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const svgTextsW = await page.locator('main svg text').allInnerTexts()
+    check('ocultar saldos (Patrimonio): el eje de la gráfica del patrimonio no muestra cifras', svgTextsW.every((t) => !/\d/.test(t)), JSON.stringify(svgTextsW))
     check('ocultar saldos: la descripción accesible tampoco revela importes', /ocultos/.test((await nwSvg.getAttribute('aria-label')) || ''))
-    await page.mouse.move(box.x + 3, box.y + box.height / 2)
+    const boxW = await nwSvg.boundingBox()
+    await page.mouse.move(boxW.x + 3, boxW.y + boxW.height / 2)
     check('ocultar saldos: el tooltip muestra ••••••', await waitFor(async () => (await hero.innerText()).includes('••••••') && !(await hero.innerText()).includes(eur(janNet.net))))
     await page.mouse.move(0, 0)
+    await page.goto(APP + '/')
+    await page.waitForLoadState('networkidle')
     await page.getByRole('button', { name: 'Mostrar saldos' }).click()
 
     // Cuentas
@@ -590,7 +605,7 @@ async function main() {
     await page.getByRole('button', { name: 'Guardar' }).click()
     await page.waitForURL(APP + '/')
     const saved = mock.state.dashboardPrefs.layout
-    check('personalizar: se guarda orden y visibilidad por usuario', JSON.stringify(saved.map((m) => [m.id, m.visible])) === JSON.stringify([['net_worth', true], ['monthly_summary', true], ['accounts', true], ['investments', false], ['upcoming', false], ['goals', false], ['recent_transactions', true]]), JSON.stringify(saved))
+    check('personalizar: se guarda orden y visibilidad por usuario', JSON.stringify(saved.map((m) => [m.id, m.visible])) === JSON.stringify([['net_worth', true], ['spent_today', true], ['monthly_summary', true], ['accounts', true], ['investments', false], ['upcoming', false], ['goals', false], ['recent_transactions', true]]), JSON.stringify(saved))
     await page.waitForLoadState('networkidle')
     const yOf = async (sel) => (await page.locator(sel).boundingBox()).y
     check('el nuevo orden se aplica en el inicio (resumen antes que cuentas)', (await yOf('#summary-title')) < (await yOf('#accounts-title')))
@@ -614,7 +629,9 @@ async function main() {
     await page.goto(APP + '/customize')
     await page.getByRole('button', { name: /Restablecer/ }).click()
     await page.waitForURL(APP + '/')
-    check('restablecer devuelve el orden y los 7 módulos por defecto', mock.state.dashboardPrefs.layout.length === 7 && mock.state.dashboardPrefs.layout.every((m) => m.visible) && mock.state.dashboardPrefs.layout[0].id === 'net_worth', JSON.stringify(mock.state.dashboardPrefs.layout))
+    check('restablecer devuelve el inicio sencillo: patrimonio, gastado hoy y actividad visibles; el resto oculto', mock.state.dashboardPrefs.layout.length === 8 && JSON.stringify(mock.state.dashboardPrefs.layout.filter((m) => m.visible).map((m) => m.id)) === JSON.stringify(['net_worth', 'spent_today', 'recent_transactions']), JSON.stringify(mock.state.dashboardPrefs.layout))
+    // el resto de este recorrido necesita todos los módulos a la vista (personalización explícita)
+    mock.state.dashboardPrefs.layout = ['net_worth', 'spent_today', 'accounts', 'monthly_summary', 'investments', 'upcoming', 'goals', 'recent_transactions'].map((id) => ({ id, visible: true }))
 
     // Degradación: si falta la migración, solo falla ese módulo
     mock.state.failRpc = ['net_worth_history', 'monthly_summary']
@@ -1030,7 +1047,69 @@ async function main() {
       await page.emulateMedia({ colorScheme: 'light' })
     }
 
-    console.log('\n[16] Cerrar sesión limpia el dispositivo')
+    console.log('\n[16] Ajustes v0.5.1 · inicio sencillo y pantalla Patrimonio (saldo total, cuentas, «Añadir»)')
+    {
+      const todayM = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
+      const fmtEur = (c) => (c / 100).toFixed(2).replace('.', ',')
+      const nb = (t) => t.replace(/\u00a0/g, ' ')
+      // un layout guardado con el inicio antiguo (sin «Gastado hoy») pasa al sencillo
+      mock.state.dashboardPrefs.layout = ['net_worth', 'accounts', 'monthly_summary', 'investments', 'upcoming', 'goals', 'recent_transactions'].map((id) => ({ id, visible: true }))
+      await page.goto(APP + '/')
+      await page.waitForLoadState('networkidle')
+      check('inicio sencillo: solo patrimonio, gastado hoy y actividad reciente', (await page.locator('#nw-title').count()) === 1 && (await page.getByTestId('spent-today').count()) === 1 && (await page.locator('#recent-title').count()) === 1 && (await page.locator('#accounts-title, #summary-title, #upcoming-title, #goals-title').count()) === 0)
+      const heroTxt = nb(await page.locator('#nw-title').locator('xpath=..').innerText())
+      check('patrimonio neto en grande, sin activos/pasivos ni gráfica en el inicio', !/Pasivos|Activos/.test(heroTxt) && (await page.locator('#nw-title').locator('xpath=..').locator('svg[role="img"]').count()) === 0)
+      const spentExpected = mock.state.transactions.filter((t) => t.status === 'posted' && t.type === 'expense' && t.occurred_on === todayM).reduce((q, t) => q + Math.round(t.amount * 100), 0)
+      const spentTxt = nb(await page.getByTestId('spent-today-amount').innerText())
+      check(`«Gastado hoy» = suma de los gastos realizados hoy (${fmtEur(spentExpected)} €)`, spentTxt.includes(fmtEur(spentExpected)) && spentExpected > 0, spentTxt)
+      // un traspaso grande hoy NO cuenta como gasto
+      await rpcPost('create_transfer', { p_id: require('node:crypto').randomUUID(), p_from_account_id: mock.state.accounts[0].id, p_to_account_id: mock.state.accounts[1].id, p_amount: '300', p_occurred_on: todayM, p_description: 'Traspaso hoy e2e', p_notes: null })
+      await page.reload()
+      await page.waitForLoadState('networkidle')
+      check('los traspasos no cuentan como gasto de hoy', nb(await page.getByTestId('spent-today-amount').innerText()).includes(fmtEur(spentExpected)))
+      await page.screenshot({ path: path.join(SHOTS, '23-home-simple.png'), fullPage: true })
+      await page.getByRole('button', { name: 'Ocultar saldos' }).click()
+      check('ocultar saldos también enmascara «Gastado hoy»', /••••••/.test(await page.getByTestId('spent-today-amount').innerText()))
+      await page.getByRole('button', { name: 'Mostrar saldos' }).click()
+      await page.goto(APP + '/customize')
+      check('Personalizar sigue ofreciendo los módulos ocultos (cuentas, resumen, objetivos…)', (await page.getByRole('checkbox', { name: /Mis cuentas/ }).count()) === 1 && !(await page.getByRole('checkbox', { name: /Mis cuentas/ }).isChecked()) && (await page.getByRole('checkbox', { name: /Gastado hoy/ }).isChecked()))
+
+      // --- Patrimonio
+      await page.goto(APP + '/wealth')
+      await page.waitForLoadState('networkidle')
+      const counted = mock.state.accounts.filter((a) => !a.is_archived && a.include_in_net_worth && a.currency === 'EUR')
+      const sumCents = counted.reduce((q, a) => q + Math.round(mock.state.transactions.filter((t) => t.account_id === a.id && t.status === 'posted' && t.occurred_on >= a.initial_balance_date).reduce((x, t) => x + (t.type === 'income' ? t.amount : t.type === 'expense' ? -t.amount : t.transfer_direction === 'in' ? t.amount : -t.amount), a.initial_balance) * 100), 0)
+      const totalTxt = nb(await page.getByTestId('wealth-total').innerText())
+      check(`primera tarjeta: «Saldo total» = suma de cuentas (${fmtEur(sumCents)} €)`, /Saldo total/.test(totalTxt) && totalTxt.includes(fmtEur(sumCents)), totalTxt)
+      const cards = page.getByTestId('wealth-carousel').locator('a[href^="/accounts/"]').filter({ hasNot: page.locator('text=Nueva') })
+      const accountLinks = await page.getByTestId('wealth-carousel').locator('a[href^="/accounts/"]:not([href="/accounts/new"]):not([href="/accounts"])').count()
+      check('a la derecha, una tarjeta por cuenta activa', accountLinks === mock.state.accounts.filter((a) => !a.is_archived).length, String(accountLinks))
+      const firstCard = page.getByTestId('wealth-carousel').locator('a[href^="/accounts/"]:not([href="/accounts/new"]):not([href="/accounts"])').first()
+      const box1 = await page.getByTestId('wealth-total').boundingBox()
+      const box2 = await firstCard.boundingBox()
+      check('el saldo total va primero y las cuentas se deslizan a su derecha', box2.x > box1.x + box1.width - 1 && Math.abs(box2.y - box1.y) < 40)
+      check('Patrimonio muestra además el patrimonio neto con activos/pasivos y gráfica', (await page.locator('#nw-title').count()) === 1 && /Pasivos/.test(await page.locator('main').innerText()) && (await page.locator('svg[role="img"]').count()) >= 1)
+      await page.screenshot({ path: path.join(SHOTS, '24-wealth.png'), fullPage: true })
+      void cards
+
+      // --- «Añadir»
+      await page.getByRole('button', { name: 'Añadir' }).click()
+      const dlg = page.getByRole('dialog')
+      check('«Añadir» abre la hoja con las opciones de cuenta', await dlg.isVisible() && (await dlg.getByTestId('add-menu').locator('a').count()) === 5)
+      const dtxt = await dlg.innerText()
+      check('hipoteca/préstamo e inversión aparecen como «Fase 6» y no son enlaces (nada simulado)', /Hipoteca o préstamo/.test(dtxt) && /Inversión/.test(dtxt) && (await dlg.getByText('Fase 6', { exact: true }).count()) === 2 && (await dlg.locator('a', { hasText: /Hipoteca|Inversión/ }).count()) === 0)
+      await page.screenshot({ path: path.join(SHOTS, '25-wealth-add.png') })
+      await page.keyboard.press('Escape')
+      check('Esc cierra la hoja', await waitFor(async () => !(await dlg.isVisible())))
+      await page.getByRole('button', { name: 'Añadir' }).click()
+      await dlg.getByRole('link', { name: /Cuenta de ahorro/ }).click()
+      await page.waitForURL(/\/accounts\/new\?type=savings/)
+      check('elegir «Cuenta de ahorro» abre el alta con ese tipo ya seleccionado', (await page.locator('#type').inputValue()) === 'savings')
+      await page.goto(APP + '/accounts/new?type=hack')
+      check('un tipo inválido en la URL se ignora (por defecto: cuenta corriente)', (await page.locator('#type').inputValue()) === 'checking')
+    }
+
+    console.log('\n[17] Cerrar sesión limpia el dispositivo')
     await page.goto(APP + '/settings')
     await page.waitForLoadState('networkidle')
     page.once('dialog', (d) => d.accept())

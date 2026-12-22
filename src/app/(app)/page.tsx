@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { Settings, SlidersHorizontal } from 'lucide-react'
 import { Page } from '@/components/layout/page-header'
-import { AccountsModule, MonthlySummaryModule, NetWorthModule, PlaceholderModule, RecentModule } from '@/features/dashboard/modules'
+import { AccountsModule, MonthlySummaryModule, NetWorthModule, PlaceholderModule, RecentModule, SpentTodayModule } from '@/features/dashboard/modules'
 import { GoalsModule, UpcomingModule } from '@/features/dashboard/planning-modules'
 import { loadPlanningDashboard } from '@/features/planning/queries'
 import { HideBalancesButton } from '@/features/privacy/amount'
@@ -12,6 +12,7 @@ import {
   loadNetWorth,
   loadProfileAndPreferences,
   loadReference,
+  loadSpentToday,
   loadTransactions,
 } from '@/features/transactions/queries'
 import { formatLongDate, greeting, todayISO } from '@/lib/dates'
@@ -23,13 +24,14 @@ export default async function HomePage() {
   const on = (id: string) => layout.some((m) => m.id === id && m.visible)
 
   // Solo se calcula lo que se va a mostrar
-  const [accounts, netWorth, monthly, recent, planning, reference] = await Promise.all([
+  const [accounts, netWorth, monthly, recent, planning, reference, spentToday] = await Promise.all([
     on('accounts') ? loadAccountsWithBalances() : Promise.resolve([]),
     on('net_worth') ? loadNetWorth(today) : Promise.resolve(null),
     on('monthly_summary') ? loadMonthlySummary(today, 6) : Promise.resolve(null),
     on('recent_transactions') ? loadTransactions(5) : Promise.resolve([]),
     loadPlanningDashboard(today, { upcoming: on('upcoming'), goals: on('goals') }),
     on('upcoming') ? loadReference() : Promise.resolve(null),
+    on('spent_today') ? loadSpentToday(today) : Promise.resolve(null),
   ])
   const catById = new Map((reference?.categories ?? []).map((c) => [c.id, c.name]))
   const active = accounts.filter((a) => !a.is_archived)
@@ -63,7 +65,9 @@ export default async function HomePage() {
         .map((m) => {
           switch (m.id) {
             case 'net_worth':
-              return <NetWorthModule key={m.id} data={netWorth} />
+              return <NetWorthModule key={m.id} data={netWorth} variant="compact" />
+            case 'spent_today':
+              return <SpentTodayModule key={m.id} spent={spentToday} />
             case 'accounts':
               return <AccountsModule key={m.id} accounts={active} consolidatedCents={consolidated} />
             case 'monthly_summary':

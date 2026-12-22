@@ -14,7 +14,7 @@ import { MonthlyBars, NetWorthChart } from './charts'
 
 const MIGRATION_HINT = 'Si acabas de actualizar la app, aplica antes la migración 20261221000003_dashboard.sql en Supabase (ver docs/SETUP.md).'
 
-export function NetWorthModule({ data }: { data: NetWorthSummary | null }) {
+export function NetWorthModule({ data, variant = 'full' }: { data: NetWorthSummary | null; variant?: 'compact' | 'full' }) {
   if (!data) {
     return (
       <Notice tone="error" className="mb-6">
@@ -26,16 +26,17 @@ export function NetWorthModule({ data }: { data: NetWorthSummary | null }) {
   const up = (changeCents ?? 0) > 0
   const down = (changeCents ?? 0) < 0
   const Trend = up ? ArrowUpRight : down ? ArrowDownRight : Minus
+  const compact = variant === 'compact'
 
   return (
-    <Card variant="hero" className="mb-6" aria-labelledby="nw-title">
+    <Card variant="hero" className={cn('mb-6', compact && 'py-8 text-center')} aria-labelledby="nw-title">
       <p id="nw-title" className="text-sm text-[#F4F7F5]/80">
         Patrimonio neto
       </p>
-      <p className="mt-1 text-4xl font-bold tracking-tight text-white">
+      <p className={cn('mt-1 font-bold tracking-tight text-white', compact ? 'text-5xl' : 'text-4xl')}>
         <Amount cents={netCents} />
       </p>
-      <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-sm text-[#F4F7F5]/80">
+      <p className={cn('mt-2 flex flex-wrap items-center gap-x-1.5 text-sm text-[#F4F7F5]/80', compact && 'justify-center')}>
         {changeCents === null ? (
           <span>Aún no hay un mes anterior con el que comparar.</span>
         ) : (
@@ -47,6 +48,7 @@ export function NetWorthModule({ data }: { data: NetWorthSummary | null }) {
           </>
         )}
       </p>
+      {compact ? null : (<>
       <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-white/10 pt-3 text-sm">
         <div>
           <dt className="text-[#F4F7F5]/70">Activos</dt>
@@ -67,6 +69,7 @@ export function NetWorthModule({ data }: { data: NetWorthSummary | null }) {
           ? 'Aún no hay cuentas incluidas en el cálculo.'
           : 'Activos = saldos positivos; pasivos = saldos negativos (p. ej. una tarjeta con deuda). Préstamos e inversiones se sumarán en la Fase 6.'}
       </p>
+      </>)}
     </Card>
   )
 }
@@ -217,6 +220,27 @@ export function RecentModule({ recent }: { recent: TransactionView[] }) {
             ))}
           </ul>
         </Card>
+      )}
+    </section>
+  )
+}
+
+/** «Gastado hoy»: gastos realizados hoy (los traspasos no cuentan). */
+export function SpentTodayModule({ spent }: { spent: { cents: number; count: number } | null }) {
+  return (
+    <section className="mb-8 text-center" aria-labelledby="spent-title" data-testid="spent-today">
+      <p id="spent-title" className="text-sm text-muted">Gastado hoy</p>
+      {spent === null ? (
+        <p className="mt-1 text-sm text-muted">No se pudo calcular.</p>
+      ) : (
+        <>
+          <p className="mt-1 text-4xl font-bold tracking-tight" data-testid="spent-today-amount">
+            <Amount cents={spent.cents} />
+          </p>
+          <p className="mt-1 text-xs text-muted">
+            {spent.count === 0 ? 'Aún no has gastado nada hoy' : spent.count === 1 ? '1 gasto' : `${spent.count} gastos`}
+          </p>
+        </>
       )}
     </section>
   )

@@ -4,7 +4,7 @@
 
 Aplicación de finanzas personales (PWA) con Next.js 16, Supabase y Vercel. Pensada para instalarse en el iPhone y **registrar movimientos aunque no haya internet**.
 
-**Estado: Fase 5 — Planificación (v0.5).** Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para el diseño completo y [docs/SETUP.md](docs/SETUP.md) para ponerla en marcha.
+**Estado: Fase 5 — Planificación (v0.5.1: inicio sencillo y nueva pantalla Patrimonio).** Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para el diseño completo y [docs/SETUP.md](docs/SETUP.md) para ponerla en marcha.
 
 ## Qué incluye la Fase 1
 

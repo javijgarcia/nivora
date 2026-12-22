@@ -22,7 +22,7 @@ export interface EditableAccount {
   includeInNetWorth: boolean
 }
 
-export function AccountForm({ timeZone, account }: { timeZone: string; account?: EditableAccount }) {
+export function AccountForm({ timeZone, account, defaultType }: { timeZone: string; account?: EditableAccount; defaultType?: (typeof ACCOUNT_TYPES)[number] }) {
   const editing = Boolean(account)
   const [state, action, pending] = useActionState<AccountFormState, FormData>(
     editing ? updateAccountAction : createAccountAction,
@@ -55,7 +55,7 @@ export function AccountForm({ timeZone, account }: { timeZone: string; account?:
       </Field>
 
       <Field label="Tipo" htmlFor="type">
-        <Select id="type" name="type" defaultValue={v.type || 'checking'}>
+        <Select id="type" name="type" defaultValue={v.type || defaultType || 'checking'}>
           {ACCOUNT_TYPES.map((t) => (
             <option key={t} value={t}>
               {ACCOUNT_TYPE_LABEL[t]}

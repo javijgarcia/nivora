@@ -99,6 +99,10 @@ Tablas de fases posteriores (recurrentes, importación, inversiones, deudas, pre
 - Recordatorios dentro de la app (vencidos, próximos 14 días, presupuestos en su umbral). **Sin notificaciones push** (en iOS exigen PWA instalada + servidor de push; queda como mejora futura). No se creó la tabla `notifications`.
 - Sin la migración, calendario, presupuestos, objetivos e inicio siguen cargando y muestran un aviso claro.
 
+### Ajustes v0.5.1 (sin migración)
+- **Inicio sencillo** (a petición, inspirado en Neto): patrimonio neto en grande (solo total y variación), «Gastado hoy» (gastos realizados hoy; los traspasos no cuentan; respeta «ocultar saldos») y últimos movimientos. Los demás módulos siguen en *Personalizar*, ocultos por defecto. Un layout guardado antes de existir `spent_today` se sustituye **una sola vez** por el sencillo; si ya personalizas, se respeta.
+- **Patrimonio**: primera tarjeta «Saldo total» y, deslizando a la derecha, una tarjeta por cuenta; debajo, el patrimonio neto completo (activos, pasivos, gráfica; antes en el inicio). Botón **Añadir**: hoja con tipos de cuenta (`/accounts/new?type=…`, tipo validado) y, marcadas «Fase 6» y sin enlace, hipoteca/préstamo e inversión (se activarán al construir la Fase 6).
+
 ## 3. Flujo offline (lo que pediste)
 
 ```
@@ -131,7 +135,7 @@ Tablas de fases posteriores (recurrentes, importación, inversiones, deudas, pre
 
 Tokens CSS en `globals.css`; los textos de color se ajustan donde la paleta base no llega a 4.5:1 (p. ej. texto de gasto en claro `#B93C3C`, no el coral puro). El texto sobre colores elegidos por el usuario (cuentas, categorías) se calcula por contraste (`lib/color.ts`, con test). Zonas seguras de iOS con `env(safe-area-inset-*)`; `viewport-fit=cover`; campos a 16 px para evitar el zoom de iOS; objetivos táctiles ≥ 44 px; `prefers-reduced-motion` respetado.
 
-## 6. Pruebas (309 + 222)
+## 6. Pruebas (311 + 238)
 
 | Suite | Qué demuestra |
 |---|---|
@@ -147,7 +151,7 @@ Tokens CSS en `globals.css`; los textos de color se ajustan donde la paleta base
 | `tests/unit/dates`, `color` | Zonas horarias, fechas válidas, anti open-redirect, contraste AA |
 | `tests/unit/dashboard` (12) | Layout (normalización, huecos, duplicados), patrimonio y variación en céntimos exactos, tasa de ahorro |
 | `tests/unit/activity-filters`, `schemas` | Parseo defensivo de la URL, rangos rápidos (bisiesto, cambio de año), etiquetas, esquemas de traspaso/categoría |
-| `npm run test:e2e` (222) | App real en Chromium/iPhone: rutas protegidas, saldos, ocultar saldos, registro online, **registro sin red + persistencia + sincronización**, qué cachea el SW, cabeceras, cuentas, tema, cierre de sesión; **Fase 5**: calendario (mes/semana/agenda), previsión, evento y serie recurrente, editar una ocurrencia vs. la serie, realizar/omitir/reabrir sin duplicar, presupuestos (60/85/115 %, traspasos fuera), objetivos y simulador, módulos del inicio, aviso sin migración |
+| `npm run test:e2e` (238) | App real en Chromium/iPhone: rutas protegidas, saldos, ocultar saldos, registro online, **registro sin red + persistencia + sincronización**, qué cachea el SW, cabeceras, cuentas, tema, cierre de sesión; **Fase 5**: calendario (mes/semana/agenda), previsión, evento y serie recurrente, editar una ocurrencia vs. la serie, realizar/omitir/reabrir sin duplicar, presupuestos (60/85/115 %, traspasos fuera), objetivos y simulador, módulos del inicio, aviso sin migración |
 
 **Qué NO cubren:** Safari/iOS reales, un proyecto Supabase real (el e2e usa un simulador; RLS se prueba aparte con Postgres real), el despliegue en Vercel.
 

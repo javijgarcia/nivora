@@ -46,7 +46,7 @@ function createState() {
     goals: [],
     contributions: [],
     dashboardPrefs: { layout: [
-      { id: 'net_worth', visible: true }, { id: 'accounts', visible: true }, { id: 'monthly_summary', visible: true },
+      { id: 'net_worth', visible: true }, { id: 'spent_today', visible: true }, { id: 'accounts', visible: true }, { id: 'monthly_summary', visible: true },
       { id: 'investments', visible: true }, { id: 'upcoming', visible: true }, { id: 'goals', visible: true }, { id: 'recent_transactions', visible: true },
     ] },
     received: [], // POST de movimientos recibidos (para verificar sincronización)

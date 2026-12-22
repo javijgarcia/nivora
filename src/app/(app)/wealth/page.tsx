@@ -1,35 +1,62 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { ChevronRight, Wallet } from 'lucide-react'
-import { ComingSoon } from '@/components/layout/coming-soon'
+import { ChevronRight, Plus, Wallet } from 'lucide-react'
+import { ACCOUNT_TYPE_LABEL, AccountTypeIcon } from '@/components/icons'
 import { Page, PageHeader } from '@/components/layout/page-header'
-import { Card } from '@/components/ui/card'
+import { AddMenu } from '@/features/accounts/add-menu'
+import { NetWorthModule } from '@/features/dashboard/modules'
+import { Amount } from '@/features/privacy/amount'
+import { loadAccountsWithBalances, loadNetWorth, loadProfileAndPreferences } from '@/features/transactions/queries'
+import { readableOn } from '@/lib/color'
+import { todayISO } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'Patrimonio' }
 
-export default function WealthPage() {
+export default async function WealthPage() {
+  const { profile } = await loadProfileAndPreferences()
+  const today = todayISO(profile.timezone)
+  const [accounts, netWorth] = await Promise.all([loadAccountsWithBalances(), loadNetWorth(today)])
+  const active = accounts.filter((a) => !a.is_archived)
+  const counted = active.filter((a) => a.include_in_net_worth && a.currency === 'EUR')
+  const total = counted.reduce((s, a) => s + a.balanceCents, 0)
+
   return (
     <Page>
-      <PageHeader title="Patrimonio" subtitle="Lo que tienes y lo que debes" />
-      <div className="space-y-4">
-        <Link href="/accounts" className="block">
-          <Card className="flex items-center gap-3 transition active:scale-[0.99]">
-            <span className="grid size-11 place-items-center rounded-full bg-surface-2">
-              <Wallet className="size-5" aria-hidden="true" />
-            </span>
-            <span className="flex-1">
-              <span className="block font-semibold">Cuentas</span>
-              <span className="block text-sm text-muted">Saldos y alta de cuentas</span>
-            </span>
-            <ChevronRight className="size-5 text-muted" aria-hidden="true" />
-          </Card>
+      <PageHeader title="Patrimonio" subtitle="Lo que tienes y lo que debes" actions={<AddMenu />} />
+
+      <section aria-label="Saldo total y cuentas" className="mb-6" data-testid="wealth-carousel">
+        <div className="snap-row -mx-4 flex gap-3 overflow-x-auto px-4 pb-1">
+          <div className="w-64 shrink-0 rounded-card bg-primary p-4 text-primary-foreground shadow-card" data-testid="wealth-total">
+            <Wallet className="size-6" aria-hidden="true" />
+            <p className="mt-4 text-sm opacity-90">Saldo total</p>
+            <p className="mt-1 text-3xl font-bold tracking-tight"><Amount cents={total} /></p>
+            <p className="mt-2 text-xs opacity-80">
+              {counted.length === 0 ? 'Sin cuentas en el total' : `${counted.length} ${counted.length === 1 ? 'cuenta' : 'cuentas'} · desliza para verlas`}
+            </p>
+          </div>
+          {active.map((a) => (
+            <Link
+              key={a.id}
+              href={`/accounts/${a.id}`}
+              className="w-44 shrink-0 rounded-card p-4 shadow-card transition active:scale-[0.98]"
+              style={{ backgroundColor: a.color, color: readableOn(a.color) }}
+            >
+              <AccountTypeIcon type={a.type} className="size-6" />
+              <p className="mt-4 truncate font-semibold">{a.name}</p>
+              <p className="truncate text-xs opacity-90">{ACCOUNT_TYPE_LABEL[a.type]}</p>
+              <p className="mt-2 text-xl font-bold"><Amount cents={a.balanceCents} currency={a.currency} /></p>
+            </Link>
+          ))}
+          <Link href="/accounts/new" className="grid w-32 shrink-0 place-items-center rounded-card border border-dashed border-border text-sm font-medium text-muted">
+            <span className="flex flex-col items-center gap-1"><Plus className="size-5" aria-hidden="true" /> Nueva</span>
+          </Link>
+        </div>
+        <Link href="/accounts" className="mt-2 flex min-h-11 items-center justify-end gap-1 px-1 text-sm font-medium text-brand">
+          Gestionar cuentas <ChevronRight className="size-4" aria-hidden="true" />
         </Link>
-        <ComingSoon
-          phase={6}
-          title="Inversiones y deudas"
-          items={['Acciones, criptomonedas y fondos', 'Préstamos y deudas', 'Patrimonio neto y su evolución (Fase 3)']}
-        />
-      </div>
+      </section>
+
+      <NetWorthModule data={netWorth} variant="full" />
     </Page>
   )
 }

@@ -11,22 +11,36 @@ describe('normalizeLayout', () => {
   it('respeta orden y visibilidad, descarta ids desconocidos y duplicados, y añade los que faltan al final', () => {
     const out = normalizeLayout([
       { id: 'goals', visible: false },
+      { id: 'spent_today', visible: true },
       { id: 'hack', visible: true },
       { id: 'net_worth', visible: true },
       { id: 'goals', visible: true },
     ])
-    expect(out.map((x) => x.id)).toEqual(['goals', 'net_worth', 'accounts', 'monthly_summary', 'investments', 'upcoming', 'recent_transactions'])
+    expect(out.map((x) => x.id)).toEqual(['goals', 'spent_today', 'net_worth', 'accounts', 'monthly_summary', 'investments', 'upcoming', 'recent_transactions'])
     expect(out[0]).toEqual({ id: 'goals', visible: false })
     expect(out).toHaveLength(DASHBOARD_MODULES.length)
   })
   it('visible ausente se considera visible; solo false oculta', () => {
-    expect(normalizeLayout([{ id: 'accounts' }])[0]).toEqual({ id: 'accounts', visible: true })
+    expect(normalizeLayout([{ id: 'accounts' }, { id: 'spent_today' }])[0]).toEqual({ id: 'accounts', visible: true })
+  })
+  it('el inicio por defecto es sencillo: patrimonio, gastado hoy y actividad; el resto, oculto pero disponible', () => {
+    expect(DEFAULT_LAYOUT.filter((x) => x.visible).map((x) => x.id)).toEqual(['net_worth', 'spent_today', 'recent_transactions'])
+    expect(DEFAULT_LAYOUT).toHaveLength(DASHBOARD_MODULES.length)
+  })
+  it('un layout guardado antes de «Gastado hoy» (inicio antiguo cargado) se sustituye por el sencillo; uno ya personalizado se respeta', () => {
+    const legacy = [{ id: 'net_worth', visible: true }, { id: 'accounts', visible: true }, { id: 'goals', visible: true }]
+    expect(normalizeLayout(legacy)).toEqual(DEFAULT_LAYOUT)
+    const custom = normalizeLayout([{ id: 'accounts', visible: true }, { id: 'spent_today', visible: false }])
+    expect(custom[0]).toEqual({ id: 'accounts', visible: true })
+    expect(custom[1]).toEqual({ id: 'spent_today', visible: false })
+    expect(custom.find((x) => x.id === 'net_worth')!.visible).toBe(true) // módulo que faltaba: visibilidad por defecto
+    expect(custom.find((x) => x.id === 'goals')!.visible).toBe(false)
   })
   it('moveItem y setVisible son puros y respetan los extremos', () => {
     const l = DEFAULT_LAYOUT
     expect(moveItem(l, 'net_worth', 'up')).toBe(l)
-    expect(moveItem(l, 'recent_transactions', 'down')).toBe(l)
-    expect(moveItem(l, 'accounts', 'up').map((x) => x.id).slice(0, 2)).toEqual(['accounts', 'net_worth'])
+    expect(moveItem(l, l[l.length - 1]!.id, 'down')).toBe(l)
+    expect(moveItem(l, 'spent_today', 'up').map((x) => x.id).slice(0, 2)).toEqual(['spent_today', 'net_worth'])
     expect(l[0]!.id).toBe('net_worth') // no muta
     expect(setVisible(l, 'goals', false).find((x) => x.id === 'goals')!.visible).toBe(false)
   })

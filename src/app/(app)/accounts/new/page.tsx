@@ -3,11 +3,14 @@ import Link from 'next/link'
 import { ChevronLeft } from 'lucide-react'
 import { Page, PageHeader } from '@/components/layout/page-header'
 import { AccountForm } from '@/features/accounts/account-form'
+import { ACCOUNT_TYPES } from '@/schemas/account'
 import { loadProfileAndPreferences } from '@/features/transactions/queries'
 
 export const metadata: Metadata = { title: 'Nueva cuenta' }
 
-export default async function NewAccountPage() {
+export default async function NewAccountPage({ searchParams }: { searchParams: Promise<{ type?: string }> }) {
+  const sp = await searchParams
+  const defaultType = ACCOUNT_TYPES.find((t) => t === sp.type)
   const { profile } = await loadProfileAndPreferences()
   return (
     <Page>
@@ -15,7 +18,7 @@ export default async function NewAccountPage() {
         <ChevronLeft className="size-4" aria-hidden="true" /> Cuentas
       </Link>
       <PageHeader title="Nueva cuenta" />
-      <AccountForm timeZone={profile.timezone} />
+      <AccountForm timeZone={profile.timezone} defaultType={defaultType} />
     </Page>
   )
 }

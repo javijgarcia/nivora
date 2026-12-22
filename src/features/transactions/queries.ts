@@ -269,3 +269,16 @@ export const loadDashboardLayout = cache(async (): Promise<LayoutItem[]> => {
   const res = await supabase.from('dashboard_preferences').select('layout').maybeSingle()
   return normalizeLayout(res.data?.layout)
 })
+
+/** Gastos realizados HOY (la BD suma solo `posted`; los traspasos no son gasto). null si falla la consulta. */
+export async function loadSpentToday(today: string): Promise<{ cents: number; count: number } | null> {
+  const supabase = await createSupabaseServerClient()
+  const { data, error } = await supabase.rpc('search_transactions', {
+    p_q: null, p_type: 'expense', p_account_id: null, p_category_id: null, p_status: 'posted',
+    p_from: today, p_to: today, p_limit: 1, p_offset: 0,
+  })
+  if (error) return null
+  const row = ((data ?? []) as { total_count: number | string; total_expense: number | string }[])[0]
+  if (!row) return { cents: 0, count: 0 }
+  return { cents: decimalToCents(row.total_expense), count: Number(row.total_count) }
+}
