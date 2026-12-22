@@ -4,8 +4,8 @@ export const DASHBOARD_MODULES = [
   { id: 'accounts', label: 'Mis cuentas', description: 'Carrusel con el saldo de cada cuenta' },
   { id: 'monthly_summary', label: 'Resumen mensual', description: 'Ingresos, gastos, balance y ahorro' },
   { id: 'investments', label: 'Inversiones', description: 'Llega en la Fase 6' },
-  { id: 'upcoming', label: 'Próximos movimientos', description: 'Llega en la Fase 5' },
-  { id: 'goals', label: 'Objetivos', description: 'Llega en la Fase 5' },
+  { id: 'upcoming', label: 'Próximos movimientos', description: 'Vencidos, próximos 14 días y avisos de presupuesto' },
+  { id: 'goals', label: 'Objetivos', description: 'Progreso de tus metas de ahorro' },
   { id: 'recent_transactions', label: 'Últimos movimientos', description: 'Los cinco más recientes' },
 ] as const
 

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { ChevronRight, FileUp, Tags } from 'lucide-react'
+import { CalendarDays, ChevronRight, FileUp, PiggyBank, Repeat, Tags, Target } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Page, PageHeader } from '@/components/layout/page-header'
 import {
@@ -44,11 +44,51 @@ export default async function SettingsPage() {
             <ChevronRight className="size-5 text-muted" aria-hidden="true" />
           </Card>
         </Link>
+        <Link href="/calendar" className="block">
+          <Card className="flex min-h-14 items-center gap-3">
+            <CalendarDays className="size-5 text-muted" aria-hidden="true" />
+            <span className="flex-1">
+              <span className="block font-semibold">Calendario y previsión</span>
+              <span className="block text-sm text-muted">Previstos, realizados y saldo futuro</span>
+            </span>
+            <ChevronRight className="size-5 text-muted" aria-hidden="true" />
+          </Card>
+        </Link>
+        <Link href="/recurring" className="block">
+          <Card className="flex min-h-14 items-center gap-3">
+            <Repeat className="size-5 text-muted" aria-hidden="true" />
+            <span className="flex-1">
+              <span className="block font-semibold">Recurrentes</span>
+              <span className="block text-sm text-muted">Nóminas, recibos y suscripciones</span>
+            </span>
+            <ChevronRight className="size-5 text-muted" aria-hidden="true" />
+          </Card>
+        </Link>
+        <Link href="/budgets" className="block">
+          <Card className="flex min-h-14 items-center gap-3">
+            <PiggyBank className="size-5 text-muted" aria-hidden="true" />
+            <span className="flex-1">
+              <span className="block font-semibold">Presupuestos</span>
+              <span className="block text-sm text-muted">Límite mensual por categoría</span>
+            </span>
+            <ChevronRight className="size-5 text-muted" aria-hidden="true" />
+          </Card>
+        </Link>
+        <Link href="/goals" className="block">
+          <Card className="flex min-h-14 items-center gap-3">
+            <Target className="size-5 text-muted" aria-hidden="true" />
+            <span className="flex-1">
+              <span className="block font-semibold">Objetivos</span>
+              <span className="block text-sm text-muted">Metas de ahorro y simulador</span>
+            </span>
+            <ChevronRight className="size-5 text-muted" aria-hidden="true" />
+          </Card>
+        </Link>
         <AppearancePanel initialTheme={preferences.theme} />
         <PrivacyPanel initialAutoHide={preferences.auto_hide_on_open} />
         <OfflinePanel />
         <AccountPanel userId={user!.id} />
-        <p className="pb-2 text-center text-xs text-muted">NIVORA v0.4 · Fase 4 · Tu dinero. Tu visión. Tu control.</p>
+        <p className="pb-2 text-center text-xs text-muted">NIVORA v0.5 · Fase 5 · Tu dinero. Tu visión. Tu control.</p>
       </div>
     </Page>
   )

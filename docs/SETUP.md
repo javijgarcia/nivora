@@ -33,6 +33,19 @@ Mismo procedimiento: *SQL Editor* → pega `supabase/migrations/20261221000003_d
 
 *SQL Editor* → pega `supabase/migrations/20261222000004_import.sql` → **Run** (aditiva; requiere la 0002 y la 0003). Aplícala **antes** de desplegar: sin ella, `/imports` mostrará error al cargar. Orden de las tres: 0002 → 0003 → 0004. No hay variables de entorno nuevas ni claves nuevas.
 
+### 1e. Actualizar a la Fase 5
+
+*SQL Editor* → pega `supabase/migrations/20261223000005_planning.sql` → **Run** (aditiva; requiere 0002, 0003 y 0004). Orden de las cuatro: 0002 → 0003 → 0004 → 0005. Aplícala **antes** de desplegar: sin ella, el calendario, presupuestos y objetivos mostrarán un aviso (el resto de la app sigue funcionando). No hay variables ni claves nuevas.
+
+**Recomendado — generar las recurrencias sin abrir la app (opcional).** Por defecto las ocurrencias previstas se generan al abrir las pantallas de planificación. Para que se generen a diario aunque no abras la app, activa la extensión **pg_cron** (*Database → Extensions*) y ejecuta en el *SQL Editor*:
+
+```sql
+select cron.schedule('nivora-materialize', '5 3 * * *',
+  $$select public.materialize_recurring_all(current_date)$$);
+```
+
+(No lo he podido probar contra un Supabase real: el test usa Postgres en memoria, que no ejecuta `pg_cron`. Si no lo programas, nada se rompe.)
+
 ## 2. Variables de entorno
 
 ```bash

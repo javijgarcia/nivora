@@ -40,6 +40,11 @@ function createState() {
     transfers: [],
     importBatches: [],
     importRows: [],
+    recurringRules: [],
+    scheduled: [],
+    budgets: [],
+    goals: [],
+    contributions: [],
     dashboardPrefs: { layout: [
       { id: 'net_worth', visible: true }, { id: 'accounts', visible: true }, { id: 'monthly_summary', visible: true },
       { id: 'investments', visible: true }, { id: 'upcoming', visible: true }, { id: 'goals', visible: true }, { id: 'recent_transactions', visible: true },
@@ -125,6 +130,143 @@ function monthlySummary(state, a) {
     out.push({ month_start: m, income: round2(income), expense: round2(expense) })
   }
   return out
+}
+
+// ---- Fase 5: planificación (réplica en JS de las RPC de 20261223000005_planning.sql; la SQL real se prueba en tests/db) ----
+const parseISO = (iso) => new Date(`${iso}T00:00:00Z`)
+const toISO = (d) => d.toISOString().slice(0, 10)
+const addDays = (iso, n) => { const d = parseISO(iso); d.setUTCDate(d.getUTCDate() + n); return toISO(d) }
+function occurrenceDate(start, freq, custom, k) {
+  if (freq === 'weekly') return addDays(start, 7 * k)
+  if (freq === 'biweekly') return addDays(start, 14 * k)
+  if (freq === 'custom') return addDays(start, custom * k)
+  const months = { monthly: 1, bimonthly: 2, quarterly: 3, semiannual: 6, yearly: 12 }[freq]
+  const s0 = parseISO(start)
+  const total = s0.getUTCMonth() + months * k
+  const y = s0.getUTCFullYear() + Math.floor(total / 12), m = ((total % 12) + 12) % 12
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
+  return toISO(new Date(Date.UTC(y, m, Math.min(s0.getUTCDate(), last))))
+}
+function materializeRule(state, r, until) {
+  if (!r.is_active) return 0
+  const from = addDays(r.materialized_through, 1)
+  const to = r.end_date && r.end_date < until ? r.end_date : until
+  if (from > to) return 0
+  let n = 0
+  for (let k = 0; k <= 20000; k++) {
+    const d = occurrenceDate(r.start_date, r.frequency, r.custom_days, k)
+    if (d > to) break
+    if (d >= from && !state.scheduled.some((x) => x.rule_id === r.id && x.original_on === d)) {
+      state.scheduled.push({ id: uuid(), rule_id: r.id, account_id: r.account_id, to_account_id: r.to_account_id, category_id: r.category_id, type: r.type, amount: r.amount, description: r.description, notes: r.notes, scheduled_on: d, original_on: d, status: 'planned', is_override: false, completed_on: null, transaction_id: null, transfer_id: null, created_at: new Date().toISOString() })
+      n++
+    }
+  }
+  r.materialized_through = to
+  return n
+}
+function pushTransfer(state, id, from, to, amount, date, description, notes) {
+  state.transfers.push({ id, from_account_id: from, to_account_id: to, amount, occurred_on: date, notes: notes ?? null })
+  const base = { category_id: null, type: 'transfer', status: 'posted', amount, description: description || '', notes: null, tags: [], occurred_on: date, transfer_id: id, created_at: new Date().toISOString() }
+  state.transactions.push({ ...base, id: uuid(), account_id: from, transfer_direction: 'out' })
+  state.transactions.push({ ...base, id: uuid(), account_id: to, transfer_direction: 'in' })
+}
+function balanceForecast(state, today) {
+  const bal = new Map(balances(state).map((b) => [b.account_id, b.balance]))
+  const inSet = new Set(state.accounts.filter((a) => !a.is_archived && a.include_in_net_worth && a.currency === 'EUR').map((a) => a.id))
+  const base = [...inSet].reduce((s, id) => s + (bal.get(id) || 0), 0)
+  return [0, 7, 30, 90].map((h) => {
+    const lim = addDays(today, h)
+    let delta = 0, inc = 0, exp = 0, count = 0
+    for (const i of state.scheduled.filter((x) => x.status === 'planned' && x.scheduled_on <= lim)) {
+      const f = inSet.has(i.account_id), t = i.to_account_id ? inSet.has(i.to_account_id) : false
+      if (i.type === 'income' && f) { delta += i.amount; inc += i.amount }
+      if (i.type === 'expense' && f) { delta -= i.amount; exp += i.amount }
+      if (i.type === 'transfer') { if (f) delta -= i.amount; if (t) delta += i.amount }
+      if (f || t) count++
+    }
+    return { horizon: h, projected: round2(base + delta), planned_income: round2(inc), planned_expense: round2(exp), planned_count: count }
+  })
+}
+function budgetStatus(state, month) {
+  const m = `${month.slice(0, 7)}-01`, end = monthEnd(m)
+  return state.budgets.filter((b) => b.is_active !== false).map((b) => {
+    const ids = new Set([b.category_id, ...state.categories.filter((c) => c.parent_id === b.category_id).map((c) => c.id)])
+    const spent = state.transactions.filter((t) => t.type === 'expense' && t.status === 'posted' && t.occurred_on >= m && t.occurred_on <= end && ids.has(t.category_id)).reduce((x, t) => x + t.amount, 0)
+    return { budget_id: b.id, category_id: b.category_id, amount: b.amount, spent: round2(spent) }
+  })
+}
+function goalsView(state) {
+  return state.goals.map((g) => ({ ...g, saved: round2(state.contributions.filter((c) => c.goal_id === g.id).reduce((s, c) => s + c.amount, 0)) }))
+}
+function planningRpc(state, fn, a, err, json, res) {
+  if (fn === 'materialize_recurring') {
+    const until = addDays(a.p_today, Math.min(Math.max(a.p_horizon ?? 366, 1), 730))
+    let n = 0
+    for (const r of state.recurringRules) n += materializeRule(state, r, until)
+    return json(200, n)
+  }
+  if (fn === 'save_recurring_rule') {
+    const existing = state.recurringRules.find((r) => r.id === a.p_id)
+    const through = (() => { const x = addDays(a.p_start_date, -1), y = addDays(a.p_today, -1); return x > y ? x : y })()
+    if (a.p_type === 'transfer' ? !a.p_to_account_id || a.p_to_account_id === a.p_account_id : a.p_to_account_id) return err('23514', 'check violation')
+    const cat = a.p_category_id && state.categories.find((c) => c.id === a.p_category_id)
+    if (cat && cat.kind !== a.p_type) return err('23514', 'category kind does not match transaction type')
+    const vals = { account_id: a.p_account_id, to_account_id: a.p_to_account_id ?? null, category_id: a.p_category_id ?? null, type: a.p_type, amount: Number(a.p_amount), description: a.p_description || '', notes: a.p_notes ?? null, frequency: a.p_frequency, custom_days: a.p_custom_days ?? null, start_date: a.p_start_date, end_date: a.p_end_date ?? null, is_active: a.p_is_active }
+    let r = existing
+    if (r) {
+      Object.assign(r, vals, { materialized_through: through })
+      state.scheduled = state.scheduled.filter((x) => !(x.rule_id === r.id && x.status === 'planned' && !x.is_override && x.original_on >= a.p_today))
+    } else {
+      r = { id: a.p_id, ...vals, materialized_through: through, created_at: new Date().toISOString() }
+      state.recurringRules.push(r)
+    }
+    if (a.p_is_active) materializeRule(state, r, addDays(a.p_today, 366))
+    return json(200, a.p_id)
+  }
+  if (fn === 'delete_recurring_rule') {
+    if (!state.recurringRules.some((r) => r.id === a.p_id)) return err('P0002', 'rule not found', 404)
+    state.scheduled = state.scheduled.filter((x) => !(x.rule_id === a.p_id && x.status === 'planned'))
+    for (const x of state.scheduled) if (x.rule_id === a.p_id) x.rule_id = null
+    state.recurringRules = state.recurringRules.filter((r) => r.id !== a.p_id)
+    res.writeHead(204); return res.end()
+  }
+  if (fn === 'complete_scheduled') {
+    const s = state.scheduled.find((x) => x.id === a.p_id)
+    if (!s) return err('P0002', 'scheduled item not found', 404)
+    if (s.status === 'done') return json(200, { transaction_id: s.transaction_id, transfer_id: s.transfer_id, already_done: true })
+    if (s.status === 'skipped') return err('22023', 'scheduled item is skipped')
+    const amount = a.p_amount != null ? Number(a.p_amount) : s.amount
+    const date = a.p_occurred_on || s.scheduled_on
+    const desc = a.p_description != null ? a.p_description : s.description
+    let tx = null, tr = null
+    if (s.type === 'transfer') { tr = uuid(); pushTransfer(state, tr, s.account_id, s.to_account_id, amount, date, desc, s.notes) }
+    else {
+      tx = uuid()
+      state.transactions.push({ id: tx, account_id: s.account_id, category_id: s.category_id, type: s.type, status: 'posted', amount, description: desc, notes: s.notes, tags: [], occurred_on: date, transfer_id: null, transfer_direction: null, created_at: new Date().toISOString() })
+    }
+    Object.assign(s, { status: 'done', completed_on: date, transaction_id: tx, transfer_id: tr })
+    return json(200, { transaction_id: tx, transfer_id: tr, already_done: false })
+  }
+  if (fn === 'skip_scheduled') {
+    const s = state.scheduled.find((x) => x.id === a.p_id)
+    if (!s) return err('P0002', 'scheduled item not found', 404)
+    if (s.status === 'done') return err('22023', 'scheduled item already completed')
+    s.status = 'skipped'
+    res.writeHead(204); return res.end()
+  }
+  if (fn === 'reopen_scheduled') {
+    const s = state.scheduled.find((x) => x.id === a.p_id)
+    if (!s) return err('P0002', 'scheduled item not found', 404)
+    if (s.status !== 'planned') {
+      if (s.transaction_id) state.transactions = state.transactions.filter((t) => t.id !== s.transaction_id)
+      if (s.transfer_id) { state.transactions = state.transactions.filter((t) => t.transfer_id !== s.transfer_id); state.transfers = state.transfers.filter((t) => t.id !== s.transfer_id) }
+      Object.assign(s, { status: 'planned', completed_on: null, transaction_id: null, transfer_id: null })
+    }
+    res.writeHead(204); return res.end()
+  }
+  if (fn === 'balance_forecast') return json(200, balanceForecast(state, a.p_today))
+  if (fn === 'budget_status') return json(200, budgetStatus(state, a.p_month))
+  return null
 }
 
 function startMock(port = 54321) {
@@ -238,10 +380,14 @@ function startMock(port = 54321) {
           b.status = 'reverted'; b.reverted_at = new Date().toISOString()
           return json(200, gone.length)
         }
+        {
+          const handled = planningRpc(state, fn, a, err, json, res)
+          if (handled !== null) return handled
+        }
         return err('42883', 'unknown function ' + fn, 404)
       }
 
-      const tables = { accounts: state.accounts, categories: state.categories, transactions: state.transactions, transfers: state.transfers, import_batches: state.importBatches, import_rows: state.importRows, profiles: [state.profile], user_preferences: [state.preferences], dashboard_preferences: [state.dashboardPrefs] }
+      const tables = { accounts: state.accounts, categories: state.categories, transactions: state.transactions, transfers: state.transfers, import_batches: state.importBatches, import_rows: state.importRows, recurring_rules: state.recurringRules, scheduled_transactions: state.scheduled, budgets: state.budgets, savings_goals: state.goals, goal_contributions: state.contributions, savings_goal_progress: goalsView(state), profiles: [state.profile], user_preferences: [state.preferences], dashboard_preferences: [state.dashboardPrefs] }
       if (name === 'account_balances') return reply(balances(state))
       const rows = tables[name]
       if (!rows) return json(404, { message: 'unknown table ' + name })
@@ -255,6 +401,8 @@ function startMock(port = 54321) {
           const cur = row[k]
           if (op === 'eq' && String(cur) !== val) return false
           if (op === 'neq' && String(cur) === val) return false
+          if (op === 'gt' && !(cur > val)) return false
+          if (op === 'lt' && !(cur < val)) return false
           if (op === 'gte' && !(cur >= val)) return false
           if (op === 'lte' && !(cur <= val)) return false
           if (op === 'not' && val === 'is.null' && (cur === null || cur === undefined)) return false
@@ -298,6 +446,23 @@ function startMock(port = 54321) {
             if (state.categories.some((c) => c.kind === r.kind && (c.parent_id ?? null) === (r.parent_id ?? null) && c.name.toLowerCase() === String(r.name).toLowerCase())) return err('23505', 'duplicate key', 409)
             const row = { id: uuid(), parent_id: null, is_archived: false, sort_order: 0, ...r }
             state.categories.push(row); created.push(row)
+          } else if (name === 'scheduled_transactions') {
+            const cat = r.category_id && state.categories.find((c) => c.id === r.category_id)
+            if (cat && cat.kind !== r.type) return err('23514', 'category kind does not match transaction type', 400)
+            const row = { id: uuid(), rule_id: null, to_account_id: null, category_id: null, notes: null, status: 'planned', is_override: false, completed_on: null, transaction_id: null, transfer_id: null, created_at: new Date().toISOString(), ...r, amount: Number(r.amount) }
+            state.scheduled.push(row); created.push(row)
+          } else if (name === 'budgets') {
+            if (state.budgets.some((b) => b.category_id === r.category_id)) return err('23505', 'duplicate key value violates unique constraint', 409)
+            const row = { id: uuid(), is_active: true, alert_thresholds: [50, 80, 100], created_at: new Date().toISOString(), ...r, amount: Number(r.amount) }
+            state.budgets.push(row); created.push(row)
+          } else if (name === 'savings_goals') {
+            const row = { id: uuid(), account_id: null, deadline: null, is_archived: false, icon: 'piggy-bank', color: '#238B70', created_at: new Date().toISOString(), ...r, target_amount: Number(r.target_amount) }
+            state.goals.push(row); created.push(row)
+          } else if (name === 'goal_contributions') {
+            if (!state.goals.some((g) => g.id === r.goal_id)) return err('23503', 'foreign key violation', 409)
+            if (!(Number(r.amount) !== 0)) return err('23514', 'check violation')
+            const row = { id: uuid(), note: null, created_at: new Date().toISOString(), ...r, amount: Number(r.amount) }
+            state.contributions.push(row); created.push(row)
           } else return json(404, { message: 'cannot insert into ' + name })
         }
         if (wantsRows) return reply(created, 201)
@@ -314,6 +479,21 @@ function startMock(port = 54321) {
             if (cat && cat.kind !== (data.type ?? t.type)) return err('23514', 'category kind does not match transaction type', 400)
           }
         }
+        if (name === 'scheduled_transactions') {
+          for (const t of targets) {
+            const next = { ...data }
+            if ('amount' in next) next.amount = Number(next.amount)
+            const changed = t.rule_id && t.status === 'planned' && (next.status ?? 'planned') === 'planned' && ['amount', 'description', 'scheduled_on', 'category_id', 'account_id', 'to_account_id', 'notes'].some((k) => k in next && next[k] !== t[k])
+            Object.assign(t, next); if (changed) t.is_override = true
+          }
+          if (wantsRows) return reply(targets)
+          res.writeHead(204); return res.end()
+        }
+        if (name === 'budgets' || name === 'savings_goals') {
+          for (const t of targets) Object.assign(t, data, 'amount' in data ? { amount: Number(data.amount) } : {}, 'target_amount' in data ? { target_amount: Number(data.target_amount) } : {})
+          if (wantsRows) return reply(targets)
+          res.writeHead(204); return res.end()
+        }
         for (const t of targets) Object.assign(t, name === 'transactions' && 'amount' in data ? { ...data, amount: Number(data.amount) } : name === 'accounts' && 'initial_balance' in data ? { ...data, initial_balance: Number(data.initial_balance) } : data)
         if (wantsRows) return reply(targets)
         res.writeHead(204); return res.end()
@@ -325,6 +505,7 @@ function startMock(port = 54321) {
         for (const t of targets) {
           const i = rows.indexOf(t); if (i >= 0) rows.splice(i, 1)
           if (name === 'transfers') state.transactions = state.transactions.filter((x) => x.transfer_id !== t.id)
+          if (name === 'savings_goals') state.contributions = state.contributions.filter((x) => x.goal_id !== t.id)
           if (name === 'categories') {
             for (const x of state.transactions) if (x.category_id === t.id) x.category_id = null
             for (const child of state.categories.filter((c) => c.parent_id === t.id)) { for (const x of state.transactions) if (x.category_id === child.id) x.category_id = null }

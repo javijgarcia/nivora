@@ -1,4 +1,4 @@
-# NIVORA · Arquitectura (Fases 1–3)
+# NIVORA · Arquitectura (Fases 1–5)
 
 ## 1. Stack
 
@@ -83,6 +83,22 @@ Tablas de fases posteriores (recurrentes, importación, inversiones, deudas, pre
 - **Categorías sugeridas** solo del historial real de la persona (coincidencia exacta o palabra distintiva); nunca inventadas.
 - Importar requiere conexión (como editar/borrar).
 
+### Fase 5 · migración `20261223000005_planning.sql` (aditiva; requiere 0002–0004)
+- `recurring_rules` (series: frecuencia semanal/quincenal/mensual/bimestral/trimestral/semestral/anual/personalizada, inicio, fin opcional, activa/pausada, `materialized_through`) y `scheduled_transactions` (**ocurrencias previstas**, separadas de los movimientos reales). `UNIQUE(rule_id, original_on)`: una sola ocurrencia por fecha. `is_override` (trigger) marca la editada a mano; la serie no la pisa.
+- `occurrence_date()`: la k-ésima fecha se calcula **siempre desde el inicio** (el «31 de cada mes» cae en 28/30 y vuelve al 31; no se desplaza).
+- `materialize_recurring()` (persona autenticada, al abrir pantallas y al guardar) y `materialize_recurring_all()` (para `pg_cron`; revocada a usuarios de la app). Idempotentes: la generación **no depende de abrir la app** si se programa el trabajo (SETUP §1e). Una regla nueva no rellena el pasado; los días perdidos de una regla existente salen como vencidos.
+- `save_recurring_rule` / `delete_recurring_rule` (la serie se edita o borra atómicamente; el historial realizado se conserva), `complete_scheduled` (crea **un** movimiento real o un traspaso con sus dos patas; idempotente), `skip_scheduled`, `reopen_scheduled` (borra lo creado y vuelve a prever).
+- `balance_forecast(p_today)`: saldo actual de cuentas activas en EUR que cuentan en el patrimonio + previstos a 0/7/30/90 días (incluye vencidos sin confirmar; los traspasos internos suman 0). Siempre rotulado como **previsión**.
+- `budgets` (uno mensual por categoría; umbrales de alerta 1–5 valores en 1..500) y `budget_status(mes)`: solo gastos *posted*; el presupuesto de una categoría incluye sus subcategorías; **los traspasos nunca cuentan**.
+- `savings_goals` + `goal_contributions` (importe con signo; negativo = retirada) + vista `savings_goal_progress`. Un objetivo **no crea movimientos ni suma al patrimonio**; la cuenta asociada es informativa.
+
+**Decisiones**
+- Previsto ≠ real: marcar «Realizado» es manual (nunca se contabiliza solo).
+- Editar una ocurrencia afecta solo a esa; editar la serie regenera las futuras previstas no editadas a mano.
+- La planificación es **solo online** (como editar/borrar/importar); el registro sin red sigue siendo solo de gastos/ingresos/traspasos.
+- Recordatorios dentro de la app (vencidos, próximos 14 días, presupuestos en su umbral). **Sin notificaciones push** (en iOS exigen PWA instalada + servidor de push; queda como mejora futura). No se creó la tabla `notifications`.
+- Sin la migración, calendario, presupuestos, objetivos e inicio siguen cargando y muestran un aviso claro.
+
 ## 3. Flujo offline (lo que pediste)
 
 ```
@@ -115,10 +131,12 @@ Tablas de fases posteriores (recurrentes, importación, inversiones, deudas, pre
 
 Tokens CSS en `globals.css`; los textos de color se ajustan donde la paleta base no llega a 4.5:1 (p. ej. texto de gasto en claro `#B93C3C`, no el coral puro). El texto sobre colores elegidos por el usuario (cuentas, categorías) se calcula por contraste (`lib/color.ts`, con test). Zonas seguras de iOS con `env(safe-area-inset-*)`; `viewport-fit=cover`; campos a 16 px para evitar el zoom de iOS; objetivos táctiles ≥ 44 px; `prefers-reduced-motion` respetado.
 
-## 6. Pruebas (260 + 181)
+## 6. Pruebas (309 + 222)
 
 | Suite | Qué demuestra |
 |---|---|
+| `tests/db/phase5` (36) | Ocurrencias (día 31, bisiesto, horizontes), idempotencia de la generación, sin retroactivos, edición de una vs. toda la serie, `complete_scheduled` (un solo movimiento, traspasos, idempotente), reabrir/omitir, previsión (vencidos, cuentas excluidas, traspasos), presupuestos (subcategorías, traspasos fuera, umbrales), objetivos (aportaciones con signo), RLS/`anon`, `materialize_recurring_all` no ejecutable por usuarios |
+| `tests/unit/planning` (13) | Cuadrícula de calendario (semanas, meses de 4–6 filas), progreso/tonos de presupuesto, métricas y simulador de objetivos |
 | `tests/unit/import` (81) | CSV (separadores, comillas, codificaciones, límites), `.xlsx` real en memoria (fechas, serial 1900/1904, *zip bomb*), fechas/importes sin coma flotante, mapeo, duplicados y ocurrencias, huellas, sugerencias, payload |
 | `tests/db/phase4` (24) | Importación **todo o nada**, idempotencia, huella única, RLS, `anon`, historial sin DELETE, `revert_import` (saldo restaurado), cuentas con importaciones no borrables |
 | `tests/db/phase3` (12) | Patrimonio mes a mes (cuenta nueva, pendientes, fecha futura, traspaso a cuenta excluida, archivadas); **el punto actual = `account_balances`**; resumen mensual (límites de mes, meses vacíos); RLS/anon; validación del layout |
@@ -129,10 +147,10 @@ Tokens CSS en `globals.css`; los textos de color se ajustan donde la paleta base
 | `tests/unit/dates`, `color` | Zonas horarias, fechas válidas, anti open-redirect, contraste AA |
 | `tests/unit/dashboard` (12) | Layout (normalización, huecos, duplicados), patrimonio y variación en céntimos exactos, tasa de ahorro |
 | `tests/unit/activity-filters`, `schemas` | Parseo defensivo de la URL, rangos rápidos (bisiesto, cambio de año), etiquetas, esquemas de traspaso/categoría |
-| `npm run test:e2e` (181) | App real en Chromium/iPhone: rutas protegidas, saldos, ocultar saldos, registro online, **registro sin red + persistencia + sincronización**, qué cachea el SW, cabeceras, cuentas, tema, cierre de sesión |
+| `npm run test:e2e` (222) | App real en Chromium/iPhone: rutas protegidas, saldos, ocultar saldos, registro online, **registro sin red + persistencia + sincronización**, qué cachea el SW, cabeceras, cuentas, tema, cierre de sesión; **Fase 5**: calendario (mes/semana/agenda), previsión, evento y serie recurrente, editar una ocurrencia vs. la serie, realizar/omitir/reabrir sin duplicar, presupuestos (60/85/115 %, traspasos fuera), objetivos y simulador, módulos del inicio, aviso sin migración |
 
 **Qué NO cubren:** Safari/iOS reales, un proyecto Supabase real (el e2e usa un simulador; RLS se prueba aparte con Postgres real), el despliegue en Vercel.
 
 ## 7. Hoja de ruta
 
-✅ Fase 2 finanzas básicas ✅ 3 dashboard ✅ 4 importación CSV/Excel → 5 recurrentes, calendario, presupuestos, objetivos → 6 deudas e inversiones (acciones, cripto, fondos manuales) → 7 informes, exportación, copias → 8 lanzamiento.
+✅ Fase 2 finanzas básicas ✅ 3 dashboard ✅ 4 importación CSV/Excel ✅ 5 recurrentes, calendario, presupuestos, objetivos → 6 deudas e inversiones (acciones, cripto, fondos manuales) → 7 informes, exportación, copias → 8 lanzamiento.

@@ -109,3 +109,78 @@ export interface ImportRowRow {
   description: string | null
   transaction_id: string | null
 }
+
+export type RecurrenceFrequency = 'weekly' | 'biweekly' | 'monthly' | 'bimonthly' | 'quarterly' | 'semiannual' | 'yearly' | 'custom'
+export type ScheduleStatus = 'planned' | 'done' | 'skipped'
+
+export interface RecurringRuleRow {
+  id: string
+  account_id: string
+  to_account_id: string | null
+  category_id: string | null
+  type: TransactionType
+  amount: number
+  description: string
+  notes: string | null
+  frequency: RecurrenceFrequency
+  custom_days: number | null
+  start_date: string
+  end_date: string | null
+  is_active: boolean
+  materialized_through: string
+}
+
+export interface ScheduledRow {
+  id: string
+  rule_id: string | null
+  account_id: string
+  to_account_id: string | null
+  category_id: string | null
+  type: TransactionType
+  amount: number
+  description: string
+  notes: string | null
+  scheduled_on: string
+  original_on: string
+  status: ScheduleStatus
+  is_override: boolean
+  completed_on: string | null
+  transaction_id: string | null
+  transfer_id: string | null
+}
+
+export interface BudgetRow {
+  id: string
+  category_id: string
+  amount: number
+  alert_thresholds: number[]
+  is_active: boolean
+}
+
+export interface GoalRow {
+  id: string
+  name: string
+  target_amount: number
+  deadline: string | null
+  account_id: string | null
+  icon: string
+  color: string
+  is_archived: boolean
+  saved: number
+}
+
+export interface GoalContributionRow {
+  id: string
+  goal_id: string
+  amount: number
+  occurred_on: string
+  note: string | null
+}
+
+export interface ForecastRow {
+  horizon: number
+  projected: number
+  planned_income: number
+  planned_expense: number
+  planned_count: number
+}

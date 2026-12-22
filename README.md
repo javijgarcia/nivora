@@ -4,7 +4,7 @@
 
 Aplicación de finanzas personales (PWA) con Next.js 16, Supabase y Vercel. Pensada para instalarse en el iPhone y **registrar movimientos aunque no haya internet**.
 
-**Estado: Fase 4 — Importación CSV/Excel (v0.4).** Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para el diseño completo y [docs/SETUP.md](docs/SETUP.md) para ponerla en marcha.
+**Estado: Fase 5 — Planificación (v0.5).** Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para el diseño completo y [docs/SETUP.md](docs/SETUP.md) para ponerla en marcha.
 
 ## Qué incluye la Fase 1
 
@@ -31,6 +31,9 @@ Aplicación de finanzas personales (PWA) con Next.js 16, Supabase y Vercel. Pens
 | Cuentas: editar, archivar/restaurar, borrar si están vacías, ficha con ingresos/gastos del mes | ✅ |
 | Categorías: crear, editar, icono y color, reordenar, archivar, borrar (los movimientos se conservan) | ✅ |
 
+## Qué añade la Fase 5
+Planificación: **calendario** (mes, semana y agenda) con lo previsto y lo realizado, **previsión de saldo** a 7/30/90 días, **movimientos recurrentes** (semanal a anual y personalizada; editar una ocurrencia o toda la serie; marcar realizado/omitir/reabrir sin duplicar), **presupuestos mensuales** por categoría (alertas configurables; los traspasos no cuentan) y **objetivos de ahorro** con simulador. El inicio muestra próximos movimientos, vencidos, avisos de presupuesto y objetivos. Migración `20261223000005_planning.sql` (orden 0002 → 0003 → 0004 → 0005). Sin notificaciones push (recordatorios dentro de la app).
+
 ## Qué añade la Fase 4
 Importación de extractos bancarios CSV y Excel (.xlsx): cuenta de destino → fichero → mapeo de columnas → revisión (duplicados, categorías sugeridas, edición) → confirmación atómica → resumen. Historial de importaciones con detalle fila a fila y «deshacer». Migración `20261222000004_import.sql`.
 
@@ -43,7 +46,7 @@ Importación de extractos bancarios CSV y Excel (.xlsx): cuenta de destino → f
 | Resumen mensual: ingresos, gastos, balance, tasa de ahorro y gráfica comparativa de 6 meses | ✅ |
 | Gráficas accesibles (tooltip, teclado, tabla alternativa) que respetan «ocultar saldos» | ✅ |
 | Personalizar el inicio: reordenar, ocultar y mostrar módulos, por usuario | ✅ |
-| Inversiones, próximos movimientos, objetivos, notificaciones | ⏳ avisos honestos «Fase 5/6», sin cifras |
+| Inversiones | ⏳ aviso honesto «Fase 6», sin cifras (próximos movimientos y objetivos: Fase 5) |
 
 Actualizar desde la Fase 2: ejecuta la migración `20261221000003_dashboard.sql` (docs/SETUP.md §1c).
 
