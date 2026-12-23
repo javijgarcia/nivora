@@ -3,9 +3,12 @@ import Link from 'next/link'
 import { ChevronRight, Plus, Wallet } from 'lucide-react'
 import { ACCOUNT_TYPE_LABEL, AccountTypeIcon } from '@/components/icons'
 import { Page, PageHeader } from '@/components/layout/page-header'
+import { Card, SectionTitle } from '@/components/ui/card'
 import { AddMenu } from '@/features/accounts/add-menu'
 import { NetWorthModule } from '@/features/dashboard/modules'
 import { Amount } from '@/features/privacy/amount'
+import { InvestmentsModule } from '@/features/dashboard/wealth-modules'
+import { loadDebts, loadInvestments, summarizeDebts } from '@/features/wealth/queries'
 import { loadAccountsWithBalances, loadNetWorth, loadProfileAndPreferences } from '@/features/transactions/queries'
 import { readableOn } from '@/lib/color'
 import { todayISO } from '@/lib/dates'
@@ -15,7 +18,8 @@ export const metadata: Metadata = { title: 'Patrimonio' }
 export default async function WealthPage() {
   const { profile } = await loadProfileAndPreferences()
   const today = todayISO(profile.timezone)
-  const [accounts, netWorth] = await Promise.all([loadAccountsWithBalances(), loadNetWorth(today)])
+  const [accounts, netWorth, investments, debts] = await Promise.all([loadAccountsWithBalances(), loadNetWorth(today), loadInvestments().catch(() => null), loadDebts().catch(() => null)])
+  const debtSum = summarizeDebts(debts ?? [])
   const active = accounts.filter((a) => !a.is_archived)
   const counted = active.filter((a) => a.include_in_net_worth && a.currency === 'EUR')
   const total = counted.reduce((s, a) => s + a.balanceCents, 0)
@@ -57,6 +61,26 @@ export default async function WealthPage() {
       </section>
 
       <NetWorthModule data={netWorth} variant="full" />
+
+      <InvestmentsModule data={investments} />
+
+      <section className="mb-6" aria-labelledby="debts-mod-title" data-testid="mod-debts">
+        <SectionTitle action={<Link href="/debts" className="flex items-center text-sm font-medium text-brand">Ver todo <ChevronRight className="size-4" aria-hidden="true" /></Link>}>
+          <span id="debts-mod-title">Deudas</span>
+        </SectionTitle>
+        <Card>
+          {debts === null ? (
+            <p className="text-sm text-muted">Aplica la migración de la Fase 6 para usar deudas.</p>
+          ) : debtSum.count === 0 ? (
+            <p className="text-sm text-muted">Sin deudas. <Link href="/debts/new" className="font-medium text-brand underline">Añadir una</Link>.</p>
+          ) : (
+            <>
+              <p className="text-2xl font-bold tracking-tight"><Amount cents={debtSum.outstandingCents} /></p>
+              <p className="text-sm text-muted">pendiente en {debtSum.count} {debtSum.count === 1 ? 'deuda' : 'deudas'}</p>
+            </>
+          )}
+        </Card>
+      </section>
     </Page>
   )
 }

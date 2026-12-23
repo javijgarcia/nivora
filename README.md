@@ -4,7 +4,7 @@
 
 Aplicación de finanzas personales (PWA) con Next.js 16, Supabase y Vercel. Pensada para instalarse en el iPhone y **registrar movimientos aunque no haya internet**.
 
-**Estado: Fase 5 — Planificación (v0.5.1: inicio sencillo y nueva pantalla Patrimonio).** Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para el diseño completo y [docs/SETUP.md](docs/SETUP.md) para ponerla en marcha.
+**Estado: Fase 6 — Patrimonio avanzado (deudas, acciones, cripto y fondos).** Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para el diseño completo y [docs/SETUP.md](docs/SETUP.md) para ponerla en marcha.
 
 ## Qué incluye la Fase 1
 
@@ -31,6 +31,9 @@ Aplicación de finanzas personales (PWA) con Next.js 16, Supabase y Vercel. Pens
 | Cuentas: editar, archivar/restaurar, borrar si están vacías, ficha con ingresos/gastos del mes | ✅ |
 | Categorías: crear, editar, icono y color, reordenar, archivar, borrar (los movimientos se conservan) | ✅ |
 
+## Qué añade la Fase 6
+**Deudas** (préstamos, hipotecas, financiaciones, personas): capital pendiente que resta del patrimonio, próximos pagos, pagos con capital e intereses separados (los intereses son gasto, el capital no), amortizaciones extraordinarias, cuadro y intereses estimados. **Inversiones** (acciones, cripto, fondos; sin ETF en v1): operaciones de compra/venta, precio medio, rentabilidad latente y realizada (FIFO), distribución, cotizaciones automáticas (Twelve Data, CoinGecko, BCE) o manuales, siempre con su fecha y marcadas «desactualizado» si son viejas. Solo seguimiento: no opera. Migración `20261224000006_wealth.sql` (orden 0002 → … → 0006); claves en docs/SETUP.md §1f.
+
 ## Qué añade la Fase 5
 Planificación: **calendario** (mes, semana y agenda) con lo previsto y lo realizado, **previsión de saldo** a 7/30/90 días, **movimientos recurrentes** (semanal a anual y personalizada; editar una ocurrencia o toda la serie; marcar realizado/omitir/reabrir sin duplicar), **presupuestos mensuales** por categoría (alertas configurables; los traspasos no cuentan) y **objetivos de ahorro** con simulador. El inicio muestra próximos movimientos, vencidos, avisos de presupuesto y objetivos. Migración `20261223000005_planning.sql` (orden 0002 → 0003 → 0004 → 0005). Sin notificaciones push (recordatorios dentro de la app).
 
@@ -46,7 +49,7 @@ Importación de extractos bancarios CSV y Excel (.xlsx): cuenta de destino → f
 | Resumen mensual: ingresos, gastos, balance, tasa de ahorro y gráfica comparativa de 6 meses | ✅ |
 | Gráficas accesibles (tooltip, teclado, tabla alternativa) que respetan «ocultar saldos» | ✅ |
 | Personalizar el inicio: reordenar, ocultar y mostrar módulos, por usuario | ✅ |
-| Inversiones | ⏳ aviso honesto «Fase 6», sin cifras (próximos movimientos y objetivos: Fase 5) |
+| Inversiones | ✅ valor, capital invertido y rentabilidad reales (Fase 6) |
 
 Actualizar desde la Fase 2: ejecuta la migración `20261221000003_dashboard.sql` (docs/SETUP.md §1c).
 

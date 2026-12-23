@@ -47,16 +47,14 @@ export function AddMenu() {
               </Link>
             </li>
           ))}
-          <li aria-disabled="true" className="flex min-h-14 items-center gap-3 rounded-2xl border border-dashed border-border px-3 py-2 opacity-70">
+          <li><Link href="/debts/new" className="flex min-h-14 items-center gap-3 rounded-2xl border border-border px-3 py-2 transition active:scale-[0.99]">
             <span className="grid size-10 place-items-center rounded-xl bg-surface-2"><Building2 className="size-5" aria-hidden="true" /></span>
             <span className="min-w-0 flex-1"><span className="block font-semibold">Hipoteca o préstamo</span><span className="block text-xs text-muted">Deudas con su cuadro de pagos</span></span>
-            <span className="rounded-full bg-surface-2 px-2.5 py-1 text-xs font-medium text-muted">Fase 6</span>
-          </li>
-          <li aria-disabled="true" className="flex min-h-14 items-center gap-3 rounded-2xl border border-dashed border-border px-3 py-2 opacity-70">
+          </Link></li>
+          <li><Link href="/investments/new" className="flex min-h-14 items-center gap-3 rounded-2xl border border-border px-3 py-2 transition active:scale-[0.99]">
             <span className="grid size-10 place-items-center rounded-xl bg-surface-2"><CandlestickChart className="size-5" aria-hidden="true" /></span>
             <span className="min-w-0 flex-1"><span className="block font-semibold">Inversión</span><span className="block text-xs text-muted">Acciones, cripto y fondos</span></span>
-            <span className="rounded-full bg-surface-2 px-2.5 py-1 text-xs font-medium text-muted">Fase 6</span>
-          </li>
+          </Link></li>
         </ul>
       </dialog>
     </>

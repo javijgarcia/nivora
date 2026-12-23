@@ -27,8 +27,13 @@ export const loadReference = cache(async () => {
     supabase.from('accounts').select('*').order('is_archived').order('sort_order').order('created_at'),
     supabase.from('categories').select('*').order('kind').order('sort_order'),
   ])
+  const all = check(acc, 'las cuentas') as AccountRow[]
   return {
-    accounts: check(acc, 'las cuentas') as AccountRow[],
+    // Las deudas son cuentas ocultas (is_debt): no aparecen en selectores ni listados de cuentas.
+    // Se filtra en JS (no en la consulta) para que la app siga funcionando si aún no se aplicó la migración 0006.
+    accounts: all.filter((a) => a.is_debt !== true),
+    /** Incluye las cuentas de deuda: solo para resolver nombres (p. ej. la pata de un pago de préstamo). */
+    accountsAll: all,
     categories: check(cat, 'las categorías') as CategoryRow[],
   }
 })
@@ -115,7 +120,7 @@ const TX_COLUMNS =
 /** Últimos movimientos (para la portada). */
 export async function loadTransactions(limit: number): Promise<TransactionView[]> {
   const supabase = await createSupabaseServerClient()
-  const [{ accounts, categories }, tx] = await Promise.all([
+  const [{ accountsAll: accounts, categories }, tx] = await Promise.all([
     loadReference(),
     supabase
       .from('transactions')
@@ -143,7 +148,7 @@ export interface ActivityResult {
  */
 export async function searchTransactions(f: ActivityFilters, pageSize = PAGE_SIZE): Promise<ActivityResult> {
   const supabase = await createSupabaseServerClient()
-  const [{ accounts, categories }, res] = await Promise.all([
+  const [{ accountsAll: accounts, categories }, res] = await Promise.all([
     loadReference(),
     supabase.rpc('search_transactions', {
       p_q: f.q || null,
@@ -188,7 +193,7 @@ export interface TransactionDetail {
 /** Un movimiento (RLS: solo si es tuyo) y, si es una pata de traspaso, el traspaso completo. */
 export async function loadTransactionDetail(id: string): Promise<TransactionDetail | null> {
   const supabase = await createSupabaseServerClient()
-  const [{ accounts, categories }, res] = await Promise.all([
+  const [{ accountsAll: accounts, categories }, res] = await Promise.all([
     loadReference(),
     supabase.from('transactions').select(TX_COLUMNS).eq('id', id).maybeSingle(),
   ])

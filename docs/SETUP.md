@@ -46,6 +46,23 @@ select cron.schedule('nivora-materialize', '5 3 * * *',
 
 (No lo he podido probar contra un Supabase real: el test usa Postgres en memoria, que no ejecuta `pg_cron`. Si no lo programas, nada se rompe.)
 
+### 1f. Actualizar a la Fase 6 (deudas e inversiones)
+
+*SQL Editor* → pega `supabase/migrations/20261224000006_wealth.sql` → **Run** (aditiva; requiere 0002–0005). Orden: 0002 → 0003 → 0004 → 0005 → 0006. Sin ella, Deudas e Inversiones muestran un aviso y el resto sigue funcionando.
+
+**Claves de cotizaciones (opcionales; sin ellas todo funciona con precio manual).** Van SOLO en variables de entorno del servidor (Vercel → *Settings → Environment Variables*, y `.env.local`). Nunca con prefijo `NEXT_PUBLIC_` y **NUNCA pongas aquí la `service_role` key**.
+
+| Proveedor | Para qué | Cómo conseguir la clave | Variable | Plan gratuito |
+|---|---|---|---|---|
+| Twelve Data | Acciones | Regístrate en twelvedata.com → *API Keys* | `TWELVEDATA_API_KEY` | Basic: 8 peticiones/min y 800/día. Confirmadas acciones de EE. UU.; **las bolsas europeas no las he podido confirmar en el plan gratuito**. Sus condiciones no lo licencian para uso comercial o público: vale para uso personal. |
+| CoinGecko | Cripto en EUR | Sin clave funciona (límite bajo, unas 5 peticiones/min). Opcional: clave *Demo* gratuita en coingecko.com/api | `COINGECKO_API_KEY` (opcional) | Exige atribución a CoinGecko (la app la indica) |
+| Frankfurter (BCE) | Tipos de cambio | Sin clave | — | Sin límites relevantes para uso personal |
+| Manual | Fondos y lo que no tenga proveedor | — | — | Tú anotas precio y fecha |
+
+Tras añadir una variable en Vercel hay que **redesplegar**. En la ficha de cada acción el identificador de Twelve Data va como `SÍMBOLO:BOLSA` (p. ej. `AAPL:NASDAQ`) y el de CoinGecko es su «id» (`bitcoin`, `ethereum`…). Opcionales solo para pruebas: `TWELVEDATA_BASE_URL`, `COINGECKO_BASE_URL`, `FX_BASE_URL`.
+
+> Importante: los proveedores solo se han probado con respuestas simuladas, no contra las APIs reales (en mi entorno no hay red ni claves). El formato v2 de Frankfurter no está verificado; el lector es tolerante y también prueba el v1. Si una cotización falla, la app lo dice y mantiene el último precio.
+
 ## 2. Variables de entorno
 
 ```bash

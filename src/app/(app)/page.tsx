@@ -1,8 +1,10 @@
 import Link from 'next/link'
 import { Settings, SlidersHorizontal } from 'lucide-react'
 import { Page } from '@/components/layout/page-header'
-import { AccountsModule, MonthlySummaryModule, NetWorthModule, PlaceholderModule, RecentModule, SpentTodayModule } from '@/features/dashboard/modules'
+import { AccountsModule, MonthlySummaryModule, NetWorthModule, RecentModule, SpentTodayModule } from '@/features/dashboard/modules'
 import { GoalsModule, UpcomingModule } from '@/features/dashboard/planning-modules'
+import { InvestmentsModule } from '@/features/dashboard/wealth-modules'
+import { loadInvestments } from '@/features/wealth/queries'
 import { loadPlanningDashboard } from '@/features/planning/queries'
 import { HideBalancesButton } from '@/features/privacy/amount'
 import {
@@ -24,7 +26,7 @@ export default async function HomePage() {
   const on = (id: string) => layout.some((m) => m.id === id && m.visible)
 
   // Solo se calcula lo que se va a mostrar
-  const [accounts, netWorth, monthly, recent, planning, reference, spentToday] = await Promise.all([
+  const [accounts, netWorth, monthly, recent, planning, reference, spentToday, investments] = await Promise.all([
     on('accounts') ? loadAccountsWithBalances() : Promise.resolve([]),
     on('net_worth') ? loadNetWorth(today) : Promise.resolve(null),
     on('monthly_summary') ? loadMonthlySummary(today, 6) : Promise.resolve(null),
@@ -32,6 +34,7 @@ export default async function HomePage() {
     loadPlanningDashboard(today, { upcoming: on('upcoming'), goals: on('goals') }),
     on('upcoming') ? loadReference() : Promise.resolve(null),
     on('spent_today') ? loadSpentToday(today) : Promise.resolve(null),
+    on('investments') ? loadInvestments().catch(() => null) : Promise.resolve(null),
   ])
   const catById = new Map((reference?.categories ?? []).map((c) => [c.id, c.name]))
   const active = accounts.filter((a) => !a.is_archived)
@@ -73,7 +76,7 @@ export default async function HomePage() {
             case 'monthly_summary':
               return <MonthlySummaryModule key={m.id} months={monthly} />
             case 'investments':
-              return <PlaceholderModule key={m.id} title="Inversiones" phase={6} description="Valor, capital invertido y rentabilidad de tu cartera." />
+              return <InvestmentsModule key={m.id} data={investments} />
             case 'upcoming':
               return <UpcomingModule key={m.id} data={planning} today={today} categoryName={(id) => catById.get(id) ?? 'categoría'} />
             case 'goals':

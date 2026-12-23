@@ -38,7 +38,7 @@ export function Notice({
   children,
   className,
 }: {
-  tone?: 'info' | 'error' | 'success'
+  tone?: 'info' | 'error' | 'success' | 'warning'
   children: React.ReactNode
   className?: string
 }) {
@@ -46,6 +46,7 @@ export function Notice({
     info: 'bg-surface-2 text-foreground',
     error: 'border border-danger/40 bg-danger/10 text-danger',
     success: 'border border-income/40 bg-income/10 text-income',
+    warning: 'border border-border bg-surface-2 text-foreground',
   }
   return (
     <div

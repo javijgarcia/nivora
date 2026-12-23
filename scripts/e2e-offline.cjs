@@ -8,7 +8,26 @@ const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const { chromium, devices } = require('playwright')
+const http = require('node:http')
 const { startMock } = require('./mock-supabase.cjs')
+
+/** Proveedores de cotización simulados (la app los usa vía *_BASE_URL). Registra las peticiones recibidas. */
+const QUOTES_PORT = 54399
+const quotes = { btc: 90000, aapl: 250, usdPerEur: 1.25, fail: false, requests: [] }
+function startQuotesServer() {
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://x')
+    quotes.requests.push({ path: url.pathname, search: url.search, authorization: req.headers.authorization || null, apikey: req.headers['x-cg-demo-api-key'] || null })
+    const send = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)) }
+    if (quotes.fail) return send(500, { error: 'boom' })
+    const now = Math.floor(Date.now() / 1000)
+    if (url.pathname === '/cg/simple/price') return send(200, { bitcoin: { eur: quotes.btc, last_updated_at: now } })
+    if (url.pathname === '/td/quote') return send(200, { symbol: 'AAPL', exchange: 'NASDAQ', currency: 'USD', close: String(quotes.aapl), timestamp: now })
+    if (url.pathname === '/fx/v2/rates') return send(200, [{ date: new Date().toISOString().slice(0, 10), base: 'EUR', quote: 'USD', rate: quotes.usdPerEur }])
+    send(404, {})
+  })
+  return new Promise((resolve) => server.listen(QUOTES_PORT, '127.0.0.1', () => resolve(server)))
+}
 
 const APP_PORT = 3100
 const APP = `http://localhost:${APP_PORT}`
@@ -60,8 +79,9 @@ async function outboxRows(page) {
 
 async function main() {
   const mock = await startMock(54321)
+  const quotesServer = await startQuotesServer()
   const server = spawn('npx', ['next', 'start', '-p', String(APP_PORT)], {
-    env: { ...process.env, NODE_ENV: 'production', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'mock-key', NEXT_PUBLIC_SITE_URL: APP, NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', NEXT_TELEMETRY_DISABLED: '1' },
+    env: { ...process.env, NODE_ENV: 'production', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'mock-key', NEXT_PUBLIC_SITE_URL: APP, NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', NEXT_TELEMETRY_DISABLED: '1', TWELVEDATA_API_KEY: 'td-secret-test-key', TWELVEDATA_BASE_URL: `http://127.0.0.1:${QUOTES_PORT}/td`, COINGECKO_BASE_URL: `http://127.0.0.1:${QUOTES_PORT}/cg`, FX_BASE_URL: `http://127.0.0.1:${QUOTES_PORT}/fx` },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true, // grupo propio: así se puede matar `next` y no solo `npx`
   })
@@ -566,7 +586,7 @@ async function main() {
     await summary.locator('summary', { hasText: 'Ver como tabla' }).click()
     check('tabla alternativa con 6 meses', (await page.getByRole('table', { name: 'Ingresos y gastos realizados por mes' }).locator('tbody tr').count()) === 6)
     check('la leyenda identifica las dos series', /Ingresos/.test(sumText) && /Gastos/.test(sumText))
-    check('módulos: Inversiones sigue siendo honesto (Fase 6) y Próximos/Objetivos ya son reales', (await page.getByText('Fase 6', { exact: true }).isVisible()) && (await page.getByTestId('upcoming-module').count()) === 1 && (await page.getByTestId('goals-module').count()) === 1)
+    check('módulos: Inversiones (Fase 6), Próximos y Objetivos son reales, sin placeholders', (await page.getByTestId('mod-investments').count()) === 1 && (await page.getByText('Fase 6', { exact: true }).count()) === 0 && (await page.getByTestId('upcoming-module').count()) === 1 && (await page.getByTestId('goals-module').count()) === 1)
     await page.mouse.move(0, 0)
 
     // Ocultar saldos también protege las gráficas
@@ -609,7 +629,7 @@ async function main() {
     await page.waitForLoadState('networkidle')
     const yOf = async (sel) => (await page.locator(sel).boundingBox()).y
     check('el nuevo orden se aplica en el inicio (resumen antes que cuentas)', (await yOf('#summary-title')) < (await yOf('#accounts-title')))
-    check('los módulos ocultos desaparecen', (await page.getByText('Fase 6', { exact: true }).count()) === 0)
+    check('los módulos ocultos desaparecen', (await page.getByTestId('mod-investments').count()) === 0)
     await page.reload()
     await page.waitForLoadState('networkidle')
     check('la personalización persiste al recargar', (await yOf('#summary-title')) < (await yOf('#accounts-title')))
@@ -860,10 +880,12 @@ async function main() {
       await page.waitForLoadState('networkidle')
       check('calendario mensual con cuadrícula y título', (await page.getByTestId('month-grid').count()) === 1 && (await page.getByTestId('calendar-title').innerText()).length > 4)
       await page.goto(APP + '/calendar?view=week')
+      await page.waitForLoadState('networkidle')
       check('vista semanal se muestra', (await page.getByTestId('calendar-title').count()) === 1)
       await page.goto(APP + '/calendar?view=agenda')
-      check('vista agenda se muestra', (await page.getByTestId('agenda').count()) === 1)
-      check('previsión rotulada como estimación, con 7/30/90 días', /no son operaciones realizadas/.test(await bodyText()) && (await page.getByTestId('forecast').innerText()).match(/A (7|30|90) días/g)?.length === 3)
+      await page.waitForLoadState('networkidle')
+      check('vista agenda se muestra', await waitFor(async () => (await page.getByTestId('agenda').count()) === 1))
+      check('previsión rotulada como estimación, con 7/30/90 días', /no son operaciones realizadas/.test(await bodyText()) && (await page.getByTestId('forecast').first().innerText()).match(/A (7|30|90) días/g)?.length === 3)
 
       // --- evento puntual creado desde la interfaz (ingreso +100 en 2 días) y gasto sembrado (−30 en 10 días)
       await page.goto(APP + '/calendar/new')
@@ -1051,6 +1073,7 @@ async function main() {
     {
       const todayM = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
       const fmtEur = (c) => (c / 100).toFixed(2).replace('.', ',')
+      const r2 = (n) => Math.round(n * 100) / 100
       const nb = (t) => t.replace(/\u00a0/g, ' ')
       // un layout guardado con el inicio antiguo (sin «Gastado hoy») pasa al sencillo
       mock.state.dashboardPrefs.layout = ['net_worth', 'accounts', 'monthly_summary', 'investments', 'upcoming', 'goals', 'recent_transactions'].map((id) => ({ id, visible: true }))
@@ -1095,9 +1118,9 @@ async function main() {
       // --- «Añadir»
       await page.getByRole('button', { name: 'Añadir' }).click()
       const dlg = page.getByRole('dialog')
-      check('«Añadir» abre la hoja con las opciones de cuenta', await dlg.isVisible() && (await dlg.getByTestId('add-menu').locator('a').count()) === 5)
+      check('«Añadir» abre la hoja con las opciones de cuenta', await dlg.isVisible() && (await dlg.getByTestId('add-menu').locator('a').count()) === 7)
       const dtxt = await dlg.innerText()
-      check('hipoteca/préstamo e inversión aparecen como «Fase 6» y no son enlaces (nada simulado)', /Hipoteca o préstamo/.test(dtxt) && /Inversión/.test(dtxt) && (await dlg.getByText('Fase 6', { exact: true }).count()) === 2 && (await dlg.locator('a', { hasText: /Hipoteca|Inversión/ }).count()) === 0)
+      check('hipoteca/préstamo e inversión ya son enlaces reales (/debts/new, /investments/new) y no quedan «Fase 6»', /Hipoteca o préstamo/.test(dtxt) && /Inversión/.test(dtxt) && (await dlg.getByText('Fase 6', { exact: true }).count()) === 0 && (await dlg.locator('a[href="/debts/new"]').count()) === 1 && (await dlg.locator('a[href="/investments/new"]').count()) === 1)
       await page.screenshot({ path: path.join(SHOTS, '25-wealth-add.png') })
       await page.keyboard.press('Escape')
       check('Esc cierra la hoja', await waitFor(async () => !(await dlg.isVisible())))
@@ -1109,7 +1132,235 @@ async function main() {
       check('un tipo inválido en la URL se ignora (por defecto: cuenta corriente)', (await page.locator('#type').inputValue()) === 'checking')
     }
 
-    console.log('\n[17] Cerrar sesión limpia el dispositivo')
+    console.log('\n[17] Fase 6 · deudas, inversiones, cotizaciones y patrimonio')
+    {
+      await page.emulateMedia({ colorScheme: 'light' })
+      const r2 = (n) => Math.round(n * 100) / 100
+      const nb = (t) => t.replace(/\u00a0/g, ' ')
+      const mainText = async () => nb(await page.locator('main').innerText())
+      const todayMadrid = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
+      const bbva = mock.state.accounts.find((a) => a.name === 'BBVA Principal')
+      const bal = async (id) => (await (await fetch('http://127.0.0.1:54321/rest/v1/account_balances')).json()).find((b) => b.account_id === id).balance
+      const nw = async () => (await rpcPost('net_worth_history', { p_today: todayMadrid, p_months: 2 })).find((r) => r.is_current)
+      const fullLayout = () => { mock.state.dashboardPrefs.layout = ['net_worth', 'spent_today', 'accounts', 'monthly_summary', 'investments', 'upcoming', 'goals', 'recent_transactions'].map((id) => ({ id, visible: true })) }
+      fullLayout()
+
+      // --- Sin migración: mensajes claros y la app no se rompe
+      mock.state.failTables = ['debts', 'debt_payments', 'instruments', 'investment_trades', 'investment_prices']
+      mock.state.failRpc = ['instrument_valuation']
+      await page.goto(APP + '/debts')
+      check('sin migración 0006, /debts avisa con claridad', /Falta aplicar la migración de la Fase 6/.test(await mainText()))
+      await page.goto(APP + '/investments')
+      check('sin migración 0006, /investments avisa con claridad', /Falta aplicar la migración de la Fase 6/.test(await mainText()))
+      await page.goto(APP + '/wealth')
+      check('sin migración 0006, Patrimonio sigue funcionando (carrusel y neto)', (await page.getByTestId('wealth-carousel').count()) === 1 && (await page.locator('#nw-title').count()) === 1)
+      await page.goto(APP + '/')
+      check('sin migración 0006, el inicio sigue cargando', (await page.getByTestId('mod-investments').count()) === 1 || (await page.locator('main').innerText()).length > 50)
+      mock.state.failTables = []
+      mock.state.failRpc = []
+      fullLayout()
+
+      // --- Deudas
+      await page.goto(APP + '/debts')
+      check('sin deudas: estado vacío con acción', /Sin deudas/.test(await mainText()))
+      const bbva0 = await bal(bbva.id)
+      const nw0 = await nw()
+      await page.goto(APP + '/debts/new')
+      await page.locator('#creditor').fill('Préstamo coche')
+      await page.locator('#initialPrincipal').fill('10.000,00')
+      await page.locator('#outstanding').fill('8.000,00')
+      await page.locator('#interestRate').fill('3,6')
+      await page.locator('#paymentAmount').fill('500')
+      await page.locator('#nextDueOn').fill('2027-01-15')
+      await page.locator('#paymentAccountId').selectOption({ label: 'BBVA Principal' })
+      await page.getByRole('button', { name: 'Guardar deuda' }).click()
+      await page.waitForURL(/\/debts\/[0-9a-f-]{36}\?saved=1/)
+      const debtUrl = page.url().split('?')[0]
+      const debt = mock.state.debts[0]
+      check('crear deuda: capital pendiente 8.000,00 €', /8000,00 €/.test(nb(await page.getByTestId('debt-outstanding').innerText())))
+      const debtAcc = mock.state.accounts.find((a) => a.id === debt.account_id)
+      check('la deuda es una cuenta oculta con saldo negativo (−capital pendiente)', debtAcc.is_debt === true && (await bal(debtAcc.id)) === -8000)
+      const nw1 = await nw()
+      check('la deuda RESTA del patrimonio neto (pasivos +8.000)', r2(nw1.liabilities - nw0.liabilities) === 8000 && r2((nw1.assets - nw1.liabilities) - (nw0.assets - nw0.liabilities)) === -8000)
+      await page.goto(APP + '/accounts')
+      check('la cuenta de deuda NO aparece en el listado de cuentas', !/Préstamo coche/.test(await mainText()))
+      await page.goto(APP + '/add')
+      check('la cuenta de deuda NO aparece al registrar movimientos', (await page.locator('select option', { hasText: 'Préstamo coche' }).count()) === 0)
+      await page.goto(APP + '/wealth')
+      check('Patrimonio: carrusel sin la deuda y módulo Deudas con el pendiente', !/Préstamo coche/.test(await page.getByTestId('wealth-carousel').innerText()) && /8000,00 €/.test(nb(await page.getByTestId('mod-debts').innerText())))
+
+      await page.goto(debtUrl)
+      check('el interés sugerido se calcula con el tipo (8.000 × 3,6 % / 12 = 24,00)', (await page.locator('#p-interest').inputValue()) === '24,00')
+      check('el cuadro de amortización estimado y los intereses estimados se muestran', (await page.getByTestId('schedule-table').count()) === 1 && /€/.test(await page.getByTestId('debt-est-interest').innerText()))
+      await page.locator('#p-principal').fill('450')
+      await page.getByRole('button', { name: 'Registrar pago' }).click()
+      await page.waitForURL(/paid=1/)
+      check('pago regular: capital pendiente 7.550,00 €', /7550,00 €/.test(nb(await page.getByTestId('debt-outstanding').innerText())))
+      check('intereses pagados = 24,00 €', /24,00 €/.test(nb(await page.getByTestId('debt-interest-paid').innerText())))
+      check('la cuenta de pago baja capital + intereses (474)', Math.abs((await bal(bbva.id)) - (bbva0 - 474)) < 0.001)
+      const interestTx = mock.state.transactions.filter((t) => t.description === 'Intereses · Préstamo coche')
+      const capitalLegs = mock.state.transactions.filter((t) => t.type === 'transfer' && t.description === 'Capital · Préstamo coche')
+      check('el capital es un traspaso (2 patas) y los intereses un único gasto', capitalLegs.length === 2 && interestTx.length === 1 && interestTx[0].type === 'expense' && interestTx[0].amount === 24)
+      const nw2 = await nw()
+      check('el patrimonio solo baja por los intereses (24)', Math.round((nw2.assets - nw2.liabilities - (nw0.assets - nw0.liabilities) + 8000) * 100) / 100 === -24, JSON.stringify([nw0, nw2]))
+      check('una cuota regular adelanta la próxima cuota (15 feb 2027)', mock.state.debts[0].next_due_on === '2027-02-15')
+      check('la evolución del capital pendiente se dibuja', (await page.getByTestId('capital-chart').count()) === 1)
+
+      await page.locator('#p-kind').selectOption('extra')
+      await page.locator('#p-principal').fill('1000')
+      await page.getByRole('button', { name: 'Registrar pago' }).click()
+      await waitFor(() => mock.state.debtPayments.length === 2)
+      await page.goto(debtUrl)
+      check('amortización extraordinaria: pendiente 6.550,00 € y próxima cuota sin cambios', /6550,00 €/.test(nb(await page.getByTestId('debt-outstanding').innerText())) && mock.state.debts[0].next_due_on === '2027-02-15')
+      await page.locator('#p-principal').fill('99999')
+      await page.getByRole('button', { name: 'Registrar pago' }).click()
+      check('amortizar más del pendiente se rechaza con mensaje claro', await waitFor(async () => /supera el capital pendiente/.test(await mainText())))
+      await page.getByRole('button', { name: 'Archivar deuda (liquidada)' }).click()
+      check('archivar con capital pendiente se rechaza', await waitFor(async () => /Solo se puede archivar una deuda liquidada/.test(await mainText())))
+      await page.goto(debtUrl)
+      check('historial: 2 pagos', (await page.getByTestId('payment-list').locator('li').count()) === 2)
+      await page.screenshot({ path: path.join(SHOTS, '26-debt-detail.png'), fullPage: true })
+      await page.getByTestId('payment-list').locator('li').first().getByRole('button', { name: 'Borrar pago' }).click()
+      await waitFor(() => mock.state.debtPayments.length === 1)
+      await page.goto(debtUrl)
+      check('borrar un pago restaura capital pendiente y saldo de la cuenta', /7550,00 €/.test(nb(await page.getByTestId('debt-outstanding').innerText())) && Math.abs((await bal(bbva.id)) - (bbva0 - 474)) < 0.001)
+      await page.goto(APP + '/debts')
+      check('lista de deudas: total pendiente y próximos pagos', /7550,00 €/.test(nb(await page.getByTestId('debts-total').innerText())) && (await page.getByTestId('debts-upcoming').locator('li').count()) === 1)
+      await page.screenshot({ path: path.join(SHOTS, '27-debts.png'), fullPage: true })
+
+      // --- Inversiones: alta de activos
+      await page.goto(APP + '/investments')
+      check('sin inversiones: estado vacío y estado de proveedores (Twelve Data con clave)', /Sin inversiones/.test(await mainText()) && /Twelve Data: clave configurada/.test(await page.getByTestId('provider-status').innerText()))
+      const addInstrument = async (f) => {
+        await page.goto(APP + '/investments/new')
+        await page.locator('#kind').selectOption(f.kind)
+        await page.locator('#name').fill(f.name)
+        await page.locator('#symbol').fill(f.symbol)
+        if (f.isin) await page.locator('#isin').fill(f.isin)
+        await page.locator('#currency').fill(f.currency || 'EUR')
+        await page.locator('#provider').selectOption(f.provider)
+        if (f.externalId) await page.locator('#externalId').fill(f.externalId)
+        await page.getByRole('button', { name: 'Guardar activo' }).click()
+        await page.waitForURL(/\/investments\/[0-9a-f-]{36}\?saved=1/)
+        return page.url().split('?')[0]
+      }
+      const btcUrl = await addInstrument({ kind: 'crypto', name: 'Bitcoin', symbol: 'BTC', provider: 'coingecko', externalId: 'bitcoin' })
+      const aaplUrl = await addInstrument({ kind: 'stock', name: 'Apple', symbol: 'AAPL', currency: 'USD', provider: 'twelvedata', externalId: 'AAPL:NASDAQ' })
+      const fundUrl = await addInstrument({ kind: 'fund', name: 'Vanguard Global', symbol: 'VGL', isin: 'IE00B4L5Y983', provider: 'manual' })
+      check('3 activos creados (cripto CoinGecko, acción Twelve Data, fondo manual)', mock.state.instruments.length === 3)
+      await page.goto(APP + '/investments/new')
+      await page.locator('#kind').selectOption('fund')
+      check('para un fondo solo se ofrece precio manual (no se simulan cotizaciones)', (await page.locator('#provider option').count()) === 1)
+      await page.locator('#kind').selectOption('crypto')
+      check('para cripto se ofrece CoinGecko o manual', (await page.locator('#provider option').allInnerTexts()).join('|') === 'Manual|CoinGecko')
+      await page.goto(APP + '/investments/new')
+      await page.locator('#name').fill('Duplicado'); await page.locator('#symbol').fill('btc'); await page.locator('#kind').selectOption('crypto')
+      await page.getByRole('button', { name: 'Guardar activo' }).click()
+      check('un símbolo repetido del mismo tipo se rechaza', await waitFor(async () => /Ya existe uno igual/.test(await mainText())))
+
+      // --- Operaciones
+      const trade = async (url, t) => {
+        await page.goto(url)
+        await page.locator('#t-side').selectOption(t.side || 'buy')
+        await page.locator('#t-qty').fill(t.qty)
+        await page.locator('#t-price').fill(t.price)
+        if (t.fee) await page.locator('#t-fee').fill(t.fee)
+        if (t.fx) await page.locator('#t-fx').fill(t.fx)
+        if (t.account) await page.locator('#t-account').selectOption({ label: t.account })
+        await page.getByRole('button', { name: /Registrar (compra|venta)/ }).click()
+        await page.waitForURL(/traded=1|error=/, { timeout: 8000 }).catch(() => {})
+      }
+      const cashBefore = await bal(bbva.id)
+      const nwBefore = await nw()
+      await trade(btcUrl, { qty: '0,1', price: '80000', fee: '5', account: 'BBVA Principal' })
+      check('compra con cuenta: el efectivo baja importe + comisión (8.005)', Math.abs((await bal(bbva.id)) - (cashBefore - 8005)) < 0.001)
+      const nwAfterBuy = await nw()
+      check('comprar NO reduce el patrimonio salvo la comisión (regla 13)', Math.round(((nwAfterBuy.assets - nwAfterBuy.liabilities) - (nwBefore.assets - nwBefore.liabilities)) * 100) / 100 === -5, JSON.stringify([nwBefore, nwAfterBuy]))
+      check('la compra no es un gasto ni un movimiento', !mock.state.transactions.some((t) => /Bitcoin|BTC/.test(t.description)))
+      await trade(aaplUrl, { qty: '10', price: '200', fx: '0,8' })
+      await trade(fundUrl, { qty: '20', price: '50' })
+      check('3 operaciones guardadas', mock.state.trades.length === 3)
+      await page.goto(btcUrl)
+      check('el precio inicial es el de la última operación y se indica su origen', /precio de tu última operación/.test(await page.getByTestId('pos-price-info').innerText()))
+      await trade(btcUrl, { side: 'sell', qty: '5', price: '1' })
+      check('vender más de lo que tienes se rechaza', await waitFor(async () => /No tienes tantas unidades/.test(await mainText())))
+
+      // --- Fondo: precio manual
+      await page.goto(fundUrl)
+      await page.locator('#pr-price').fill('55')
+      await page.getByRole('button', { name: 'Guardar precio' }).click()
+      await waitFor(() => mock.state.prices.some((p) => p.source === 'manual'))
+      await page.goto(fundUrl)
+      check('fondo: valor = 20 × 55 = 1.100,00 € con la fecha del precio', /1100,00 €/.test(nb(await page.getByTestId('pos-value').innerText())) && /Manual/.test(await page.getByTestId('pos-price-info').innerText()))
+      check('fondo: precio medio 50 y rentabilidad latente +100,00 € (+10,00 %)', /\+100,00 € \(\+10,00 %\)/.test(nb(await page.getByTestId('pos-unrealized').innerText())))
+      await trade(fundUrl, { side: 'sell', qty: '5', price: '60', fee: '1' })
+      await page.goto(fundUrl)
+      check('venta parcial: ganancia realizada FIFO = 300 − 1 − 250 = 49,00 €', /49,00 €/.test(nb(await page.getByTestId('pos-realized').innerText())))
+      check('quedan 15 unidades', /^15$/.test((await page.getByTestId('pos-qty').innerText()).trim()))
+
+      // --- Actualización de cotizaciones (proveedores simulados en local)
+      await page.goto(APP + '/investments')
+      await page.getByTestId('refresh-quotes').click()
+      check('refrescar: informa de cotizaciones y de divisas actualizadas', await waitFor(async () => /Cotizaciones actualizadas: 2 · cambios de divisa: 1/.test(nb(await page.getByTestId('refresh-report').innerText()).replace(/\s+/g, ' '))))
+      check('se guardaron precios de CoinGecko y Twelve Data y el tipo EUR/USD (1/1,25 = 0,8)', mock.state.prices.some((p) => p.source === 'coingecko' && p.price === 90000) && mock.state.prices.some((p) => p.source === 'twelvedata' && p.price === 250) && mock.state.fxRates.some((f) => f.currency === 'USD' && f.rate === 0.8))
+      check('Twelve Data se llamó con la clave en la cabecera Authorization (no en la URL)', quotes.requests.some((r) => r.path === '/td/quote' && r.authorization === 'apikey td-secret-test-key' && !r.search.includes('secret') && r.search.includes('exchange=NASDAQ')))
+      await page.reload()
+      const invText = await mainText()
+      const expectedValue = 9000 + 2000 + 15 * 60 // el fondo toma el precio de la última operación (venta a 60) por ser la más reciente
+      const fmt = (n) => n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
+      check(`cartera: valor total ${fmt(expectedValue)}`, invText.includes(fmt(expectedValue)), invText.slice(0, 400))
+      const invested = 8005 + 1600 + 15 * 50 // coste de lo que sigue en cartera (FIFO)
+      check(`cartera: capital invertido ${fmt(invested)} y rentabilidad latente`, nb(await page.getByTestId('inv-invested').innerText()).includes(fmt(invested)) && /\+/.test(await page.getByTestId('inv-unrealized').innerText()))
+      check('distribución por tipo (cripto/acción/fondo)', (await page.getByTestId('inv-distribution').locator('li').count()) === 3)
+      check('cada posición muestra la fecha de su cotización', (await page.getByTestId('position-list').getByText(/Precio del/).count()) === 3)
+      await page.screenshot({ path: path.join(SHOTS, '28-investments.png'), fullPage: true })
+      const nwInv = await nw()
+      check('el patrimonio incluye las inversiones valoradas al último precio', Math.abs(nwInv.investments - expectedValue) < 0.01)
+      await page.goto(APP + '/')
+      await page.waitForLoadState('networkidle')
+      check('inicio: el módulo Inversiones muestra el valor real', nb(await page.getByTestId('mod-investments').first().innerText()).includes(fmt(expectedValue)))
+      await page.goto(APP + '/wealth')
+      await page.waitForLoadState('networkidle')
+      check('Patrimonio: módulos Inversiones y Deudas', nb(await page.getByTestId('mod-investments').first().innerText()).includes(fmt(expectedValue)) && (await page.getByTestId('mod-debts').count()) === 1)
+      check('la página no contiene la clave del proveedor', !(await page.content()).includes('td-secret-test-key'))
+
+      // --- Cotización no disponible: se mantiene el último precio y se marca desactualizado
+      quotes.fail = true
+      const old = new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString()
+      for (const p of mock.state.prices.filter((x) => x.source === 'coingecko')) p.as_of = old
+      for (const p of mock.state.prices.filter((x) => x.instrument_id === mock.state.instruments.find((i) => i.symbol === 'BTC').id && x.source === 'trade')) p.as_of = old
+      await page.goto(APP + '/investments')
+      await page.getByTestId('refresh-quotes').click()
+      check('si el proveedor falla se avisa y se conserva el último precio conocido', await waitFor(async () => /Se mantiene el último precio conocido/.test(await page.getByTestId('refresh-report').innerText())))
+      await page.reload()
+      check('la cripto con precio de hace 3 días aparece «desactualizado»', (await page.getByTestId('stale-badge').count()) >= 1 && nb(await page.locator('main').innerText()).includes(fmt(expectedValue)))
+      quotes.fail = false
+
+      // --- Borrados y reversibilidad
+      await page.goto(btcUrl)
+      await page.getByRole('button', { name: 'Borrar operación' }).first().click()
+      await page.waitForURL(/trade_deleted=1/)
+      check('borrar la compra devuelve el efectivo a la cuenta', Math.abs((await bal(bbva.id)) - cashBefore) < 0.001)
+      await page.getByRole('button', { name: 'Eliminar activo' }).click()
+      await page.getByRole('button', { name: 'Sí, borrar' }).click()
+      await page.waitForURL(/\/investments\?deleted=1/)
+      check('eliminar un activo borra sus operaciones y precios', mock.state.instruments.length === 2 && !mock.state.trades.some((t) => !mock.state.instruments.some((i) => i.id === t.instrument_id)))
+      await page.goto(debtUrl)
+      await page.getByRole('button', { name: 'Eliminar deuda' }).click()
+      await page.getByRole('button', { name: 'Sí, borrar' }).click()
+      await page.waitForURL(/\/debts\?deleted=1/)
+      check('eliminar la deuda borra la cuenta oculta, pagos, traspasos e intereses', mock.state.debts.length === 0 && !mock.state.accounts.some((a) => a.is_debt) && !mock.state.transactions.some((t) => /Préstamo coche/.test(t.description)) && Math.abs((await bal(bbva.id)) - (bbva0 - 0)) < 0.001)
+
+      // --- Ajustes
+      await page.goto(APP + '/settings')
+      check('Ajustes enlaza con Inversiones y Deudas y muestra v0.6 · Fase 6', (await page.locator('a[href="/investments"]').count()) === 1 && (await page.locator('a[href="/debts"]').count()) === 1 && /v0\.6 · Fase 6/.test(await page.locator('main').innerText()))
+      await page.emulateMedia({ colorScheme: 'dark' })
+      await page.goto(APP + '/investments')
+      await page.screenshot({ path: path.join(SHOTS, '29-investments-dark.png'), fullPage: true })
+      await page.emulateMedia({ colorScheme: 'light' })
+    }
+
+    console.log('\n[18] Cerrar sesión limpia el dispositivo')
     await page.goto(APP + '/settings')
     await page.waitForLoadState('networkidle')
     page.once('dialog', (d) => d.accept())
@@ -1140,6 +1391,7 @@ async function main() {
     await browser.close()
     try { process.kill(-server.pid, 'SIGTERM') } catch {}
     await mock.close()
+    quotesServer.close()
   }
 
   console.log(`\n${passed} comprobaciones correctas, ${failures.length} fallidas`)

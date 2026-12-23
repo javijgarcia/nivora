@@ -8,6 +8,8 @@ export interface NetWorthRow {
   accounts: Num
   assets: Num
   liabilities: Num
+  /** Valor de las inversiones incluido en `assets` (Fase 6; ausente con la migración 0005). */
+  investments?: Num
 }
 
 export interface NetWorthPoint {
@@ -16,12 +18,14 @@ export interface NetWorthPoint {
   accounts: number
   assetsCents: number
   liabilitiesCents: number
+  investmentsCents: number
   netCents: number
 }
 
 export interface NetWorthSummary {
   assetsCents: number
   liabilitiesCents: number
+  investmentsCents: number
   netCents: number
   accountCount: number
   /** Serie para la gráfica: sin los meses anteriores a la primera cuenta. */
@@ -45,6 +49,7 @@ export function buildNetWorth(rows: NetWorthRow[]): NetWorthSummary {
         accounts: Number(r.accounts),
         assetsCents,
         liabilitiesCents,
+        investmentsCents: decimalToCents(r.investments ?? 0),
         netCents: assetsCents - liabilitiesCents,
       }
     })
@@ -59,6 +64,7 @@ export function buildNetWorth(rows: NetWorthRow[]): NetWorthSummary {
   return {
     assetsCents: current?.assetsCents ?? 0,
     liabilitiesCents: current?.liabilitiesCents ?? 0,
+    investmentsCents: current?.investmentsCents ?? 0,
     netCents: current?.netCents ?? 0,
     accountCount: current?.accounts ?? 0,
     series,

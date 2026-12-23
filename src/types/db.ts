@@ -24,6 +24,8 @@ export interface AccountRow {
   is_archived: boolean
   include_in_net_worth: boolean
   sort_order: number
+  /** Cuenta oculta que representa una deuda (Fase 6). Ausente si la migración 0006 no está aplicada. */
+  is_debt?: boolean
 }
 
 export interface AccountBalanceRow {
@@ -183,4 +185,86 @@ export interface ForecastRow {
   planned_income: number
   planned_expense: number
   planned_count: number
+}
+
+// ---------------------------------------------------------------------------
+// Fase 6 · Patrimonio avanzado
+// ---------------------------------------------------------------------------
+export type DebtKind = 'personal_loan' | 'mortgage' | 'private' | 'financing' | 'card' | 'other'
+export type InstrumentKind = 'stock' | 'crypto' | 'fund'
+export type QuoteProviderId = 'manual' | 'twelvedata' | 'coingecko'
+export type DebtFrequencyDb = 'weekly' | 'biweekly' | 'monthly' | 'bimonthly' | 'quarterly' | 'semiannual' | 'yearly'
+
+export interface DebtRow {
+  id: string
+  account_id: string
+  creditor: string
+  kind: DebtKind
+  initial_principal: number | string
+  interest_rate: number | string | null
+  payment_amount: number | string | null
+  frequency: DebtFrequencyDb
+  start_date: string | null
+  due_date: string | null
+  next_due_on: string | null
+  payment_account_id: string | null
+  notes: string | null
+  is_archived: boolean
+}
+
+export interface DebtPaymentRow {
+  id: string
+  debt_id: string
+  paid_on: string
+  principal: number | string
+  interest: number | string
+  kind: 'regular' | 'extra'
+  from_account_id: string | null
+  notes: string | null
+  created_at: string
+}
+
+export interface InstrumentRow {
+  id: string
+  kind: InstrumentKind
+  name: string
+  symbol: string
+  isin: string | null
+  currency: string
+  provider: QuoteProviderId
+  external_id: string | null
+  is_archived: boolean
+}
+
+export interface TradeRow {
+  id: string
+  instrument_id: string
+  side: 'buy' | 'sell'
+  quantity: number | string
+  unit_price: number | string
+  fee: number | string
+  fx_to_eur: number | string
+  traded_on: string
+  account_id: string | null
+  notes: string | null
+  created_at: string
+}
+
+export interface PriceRow {
+  id: string
+  instrument_id: string
+  price: number | string
+  as_of: string
+  source: 'manual' | 'twelvedata' | 'coingecko' | 'trade'
+}
+
+export interface ValuationRow {
+  instrument_id: string
+  quantity: number | string
+  price: number | string | null
+  price_as_of: string | null
+  price_source: string | null
+  currency: string
+  fx: number | string | null
+  value_eur: number | string | null
 }

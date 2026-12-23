@@ -99,6 +99,20 @@ Tablas de fases posteriores (recurrentes, importación, inversiones, deudas, pre
 - Recordatorios dentro de la app (vencidos, próximos 14 días, presupuestos en su umbral). **Sin notificaciones push** (en iOS exigen PWA instalada + servidor de push; queda como mejora futura). No se creó la tabla `notifications`.
 - Sin la migración, calendario, presupuestos, objetivos e inicio siguen cargando y muestran un aviso claro.
 
+### Fase 6 · migración `20261224000006_wealth.sql` (aditiva; requiere 0002–0005)
+**Deudas**
+- Cada deuda es una **cuenta oculta** (`accounts.is_debt`, saldo = −capital pendiente) + una fila 1:1 en `debts`. Así resta del patrimonio neto sin tocar los cálculos existentes. Las cuentas de deuda se filtran (en JS, para no romper si falta la migración) de selectores, listados y carrusel; `loadReference` devuelve además `accountsAll` solo para resolver nombres.
+- Un pago = **traspaso** del capital (cuenta de pago → deuda; no es gasto) + un **gasto** por los intereses en la cuenta de pago. Por eso el patrimonio solo baja por los intereses (regla 12/13). Amortización extraordinaria = pago con `kind='extra'` (no mueve la próxima cuota). RPC idempotentes (`record_debt_payment`, `delete_debt_payment`, `set_debt_archived` —solo con pendiente 0—, `delete_debt`).
+- Intereses estimados y cuadro de amortización: `src/lib/debts/amortization.ts` (cuota y TIN constantes; es una estimación, no el cuadro del contrato).
+
+**Inversiones** (seguimiento; nunca opera)
+- Tablas `instruments` (acción/cripto/fondo; sin ETF en v1), `investment_trades`, `investment_prices` (histórico; cada operación inserta un precio `trade`), `fx_rates` (EUR por 1 unidad de divisa). `record_trade` es idempotente, impide vender más de lo que hay (también con operaciones retroactivas) y, si se vincula una cuenta EUR, mueve su efectivo: comprar solo reduce el patrimonio por la comisión.
+- Valoración = cantidad × último precio × cambio (`instrument_valuation`). El patrimonio histórico valora cada fin de mes con los precios de **esa** fecha. El precio de una operación de hoy se fecha como máximo en «ahora» (si no, taparía cotizaciones posteriores).
+- Coste y plusvalías: **FIFO** con BigInt (`src/lib/investments/positions.ts`); las comisiones de compra suman al coste y las de venta restan del cobro. Informativo, no asesoramiento fiscal.
+- **Proveedores** (`src/lib/quotes`, solo servidor): `manual` (fondos), `twelvedata` (acciones), `coingecko` (cripto en EUR) y Frankfurter/BCE (divisas). Claves solo en variables de entorno del servidor, en cabecera (nunca en la URL), sin `NEXT_PUBLIC_`. Nunca se inventa una cotización: se guarda la fecha que da el proveedor y, si falla, se conserva el último precio y se marca «desactualizado» (cripto 24 h, acciones 5 días, fondos 7 días).
+- La actualización se ejecuta con la sesión de la persona (al abrir si hay datos viejos —máx. cada 6 h— o con el botón). No hay tarea en segundo plano porque necesitaría la `service_role`.
+- Sin la migración, Deudas/Inversiones/inicio muestran un aviso y el resto sigue funcionando.
+
 ### Ajustes v0.5.1 (sin migración)
 - **Inicio sencillo** (a petición, inspirado en Neto): patrimonio neto en grande (solo total y variación), «Gastado hoy» (gastos realizados hoy; los traspasos no cuentan; respeta «ocultar saldos») y últimos movimientos. Los demás módulos siguen en *Personalizar*, ocultos por defecto. Un layout guardado antes de existir `spent_today` se sustituye **una sola vez** por el sencillo; si ya personalizas, se respeta.
 - **Patrimonio**: primera tarjeta «Saldo total» y, deslizando a la derecha, una tarjeta por cuenta; debajo, el patrimonio neto completo (activos, pasivos, gráfica; antes en el inicio). Botón **Añadir**: hoja con tipos de cuenta (`/accounts/new?type=…`, tipo validado) y, marcadas «Fase 6» y sin enlace, hipoteca/préstamo e inversión (se activarán al construir la Fase 6).
@@ -135,10 +149,12 @@ Tablas de fases posteriores (recurrentes, importación, inversiones, deudas, pre
 
 Tokens CSS en `globals.css`; los textos de color se ajustan donde la paleta base no llega a 4.5:1 (p. ej. texto de gasto en claro `#B93C3C`, no el coral puro). El texto sobre colores elegidos por el usuario (cuentas, categorías) se calcula por contraste (`lib/color.ts`, con test). Zonas seguras de iOS con `env(safe-area-inset-*)`; `viewport-fit=cover`; campos a 16 px para evitar el zoom de iOS; objetivos táctiles ≥ 44 px; `prefers-reduced-motion` respetado.
 
-## 6. Pruebas (311 + 238)
+## 6. Pruebas (366 + 296)
 
 | Suite | Qué demuestra |
 |---|---|
+| `tests/db/phase6` (31) | Deudas (cuenta oculta, resta del patrimonio, capital = traspaso e intereses = gasto, idempotencia, límites, borrado), operaciones (efectivo, comisión, ventas imposibles, FIFO de orden), valoración (último precio, divisas, historial por mes), restricciones de proveedor, RLS y `anon` |
+| `tests/unit/wealth` (24) | FIFO exacto, rentabilidad, amortización, y proveedores con `fetch` simulado (Twelve Data, CoinGecko, Frankfurter tolerante, antigüedad) |
 | `tests/db/phase5` (36) | Ocurrencias (día 31, bisiesto, horizontes), idempotencia de la generación, sin retroactivos, edición de una vs. toda la serie, `complete_scheduled` (un solo movimiento, traspasos, idempotente), reabrir/omitir, previsión (vencidos, cuentas excluidas, traspasos), presupuestos (subcategorías, traspasos fuera, umbrales), objetivos (aportaciones con signo), RLS/`anon`, `materialize_recurring_all` no ejecutable por usuarios |
 | `tests/unit/planning` (13) | Cuadrícula de calendario (semanas, meses de 4–6 filas), progreso/tonos de presupuesto, métricas y simulador de objetivos |
 | `tests/unit/import` (81) | CSV (separadores, comillas, codificaciones, límites), `.xlsx` real en memoria (fechas, serial 1900/1904, *zip bomb*), fechas/importes sin coma flotante, mapeo, duplicados y ocurrencias, huellas, sugerencias, payload |
@@ -151,7 +167,7 @@ Tokens CSS en `globals.css`; los textos de color se ajustan donde la paleta base
 | `tests/unit/dates`, `color` | Zonas horarias, fechas válidas, anti open-redirect, contraste AA |
 | `tests/unit/dashboard` (12) | Layout (normalización, huecos, duplicados), patrimonio y variación en céntimos exactos, tasa de ahorro |
 | `tests/unit/activity-filters`, `schemas` | Parseo defensivo de la URL, rangos rápidos (bisiesto, cambio de año), etiquetas, esquemas de traspaso/categoría |
-| `npm run test:e2e` (238) | App real en Chromium/iPhone: rutas protegidas, saldos, ocultar saldos, registro online, **registro sin red + persistencia + sincronización**, qué cachea el SW, cabeceras, cuentas, tema, cierre de sesión; **Fase 5**: calendario (mes/semana/agenda), previsión, evento y serie recurrente, editar una ocurrencia vs. la serie, realizar/omitir/reabrir sin duplicar, presupuestos (60/85/115 %, traspasos fuera), objetivos y simulador, módulos del inicio, aviso sin migración |
+| `npm run test:e2e` (296) | App real en Chromium/iPhone: rutas protegidas, saldos, ocultar saldos, registro online, **registro sin red + persistencia + sincronización**, qué cachea el SW, cabeceras, cuentas, tema, cierre de sesión; **Fase 5**: calendario (mes/semana/agenda), previsión, evento y serie recurrente, editar una ocurrencia vs. la serie, realizar/omitir/reabrir sin duplicar, presupuestos (60/85/115 %, traspasos fuera), objetivos y simulador, módulos del inicio, aviso sin migración; **Fase 6**: deuda de extremo a extremo, compras/ventas, fondo manual, actualización de cotizaciones con proveedores locales simulados, precio caducado, borrados y aviso sin migración |
 
 **Qué NO cubren:** Safari/iOS reales, un proyecto Supabase real (el e2e usa un simulador; RLS se prueba aparte con Postgres real), el despliegue en Vercel.
 

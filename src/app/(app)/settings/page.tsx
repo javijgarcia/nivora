@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { CalendarDays, ChevronRight, FileUp, PiggyBank, Repeat, Tags, Target } from 'lucide-react'
+import { CalendarDays, ChevronRight, FileUp, Landmark, LineChart, PiggyBank, Repeat, Tags, Target } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Page, PageHeader } from '@/components/layout/page-header'
 import {
@@ -84,11 +84,31 @@ export default async function SettingsPage() {
             <ChevronRight className="size-5 text-muted" aria-hidden="true" />
           </Card>
         </Link>
+        <Link href="/investments" className="block">
+          <Card className="flex min-h-14 items-center gap-3">
+            <LineChart className="size-5 text-muted" aria-hidden="true" />
+            <span className="flex-1">
+              <span className="block font-semibold">Inversiones</span>
+              <span className="block text-sm text-muted">Acciones, cripto y fondos</span>
+            </span>
+            <ChevronRight className="size-5 text-muted" aria-hidden="true" />
+          </Card>
+        </Link>
+        <Link href="/debts" className="block">
+          <Card className="flex min-h-14 items-center gap-3">
+            <Landmark className="size-5 text-muted" aria-hidden="true" />
+            <span className="flex-1">
+              <span className="block font-semibold">Deudas</span>
+              <span className="block text-sm text-muted">Préstamos, hipotecas y pagos</span>
+            </span>
+            <ChevronRight className="size-5 text-muted" aria-hidden="true" />
+          </Card>
+        </Link>
         <AppearancePanel initialTheme={preferences.theme} />
         <PrivacyPanel initialAutoHide={preferences.auto_hide_on_open} />
         <OfflinePanel />
         <AccountPanel userId={user!.id} />
-        <p className="pb-2 text-center text-xs text-muted">NIVORA v0.5.1 · Fase 5 · Tu dinero. Tu visión. Tu control.</p>
+        <p className="pb-2 text-center text-xs text-muted">NIVORA v0.6 · Fase 6 · Tu dinero. Tu visión. Tu control.</p>
       </div>
     </Page>
   )

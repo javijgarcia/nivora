@@ -45,6 +45,12 @@ function createState() {
     budgets: [],
     goals: [],
     contributions: [],
+    debts: [],
+    debtPayments: [],
+    instruments: [],
+    trades: [],
+    prices: [],
+    fxRates: [],
     dashboardPrefs: { layout: [
       { id: 'net_worth', visible: true }, { id: 'spent_today', visible: true }, { id: 'accounts', visible: true }, { id: 'monthly_summary', visible: true },
       { id: 'investments', visible: true }, { id: 'upcoming', visible: true }, { id: 'goals', visible: true }, { id: 'recent_transactions', visible: true },
@@ -59,7 +65,10 @@ function balances(state) {
     const sum = state.transactions
       .filter((t) => t.account_id === a.id && t.status === 'posted' && t.occurred_on >= a.initial_balance_date)
       .reduce((s, t) => s + (t.type === 'income' ? t.amount : t.type === 'expense' ? -t.amount : t.transfer_direction === 'in' ? t.amount : -t.amount), 0)
-    return { account_id: a.id, currency: a.currency, balance: Math.round((a.initial_balance + sum) * 100) / 100 }
+    const cash = a.currency !== 'EUR' ? 0 : (state.trades || [])
+      .filter((t) => t.account_id === a.id && t.traded_on >= a.initial_balance_date)
+      .reduce((s2, t) => s2 + (t.side === 'buy' ? -round2((t.quantity * t.unit_price + t.fee) * t.fx_to_eur) : round2((t.quantity * t.unit_price - t.fee) * t.fx_to_eur)), 0)
+    return { account_id: a.id, currency: a.currency, balance: Math.round((a.initial_balance + sum + cash) * 100) / 100 }
   })
 }
 
@@ -106,12 +115,16 @@ function netWorthHistory(state, a) {
     let assets = 0, liabilities = 0, count = 0
     for (const acc of accounts) {
       if (upto && acc.initial_balance_date > upto) continue
-      const bal = acc.initial_balance + state.transactions
+      const cash = (state.trades || []).filter((t) => t.account_id === acc.id && t.traded_on >= acc.initial_balance_date && (!upto || t.traded_on <= upto))
+        .reduce((s, t) => s + (t.side === 'buy' ? -round2((t.quantity * t.unit_price + t.fee) * t.fx_to_eur) : round2((t.quantity * t.unit_price - t.fee) * t.fx_to_eur)), 0)
+      const bal = acc.initial_balance + cash + state.transactions
         .filter((t) => t.account_id === acc.id && t.status === 'posted' && t.occurred_on >= acc.initial_balance_date && (!upto || t.occurred_on <= upto))
         .reduce((s, t) => s + signed(t), 0)
       count++; assets += Math.max(bal, 0); liabilities += Math.max(-bal, 0)
     }
-    out.push({ month_start: m, is_current: n === 0, accounts: count, assets: round2(assets), liabilities: round2(liabilities) })
+    const investments = valuation(state, upto).reduce((s, v) => s + (v.value_eur || 0), 0)
+    assets += investments
+    out.push({ month_start: m, is_current: n === 0, accounts: count, assets: round2(assets), liabilities: round2(liabilities), investments: round2(investments) })
   }
   return out
 }
@@ -172,7 +185,7 @@ function pushTransfer(state, id, from, to, amount, date, description, notes) {
 }
 function balanceForecast(state, today) {
   const bal = new Map(balances(state).map((b) => [b.account_id, b.balance]))
-  const inSet = new Set(state.accounts.filter((a) => !a.is_archived && a.include_in_net_worth && a.currency === 'EUR').map((a) => a.id))
+  const inSet = new Set(state.accounts.filter((a) => !a.is_archived && !a.is_debt && a.include_in_net_worth && a.currency === 'EUR').map((a) => a.id))
   const base = [...inSet].reduce((s, id) => s + (bal.get(id) || 0), 0)
   return [0, 7, 30, 90].map((h) => {
     const lim = addDays(today, h)
@@ -266,6 +279,133 @@ function planningRpc(state, fn, a, err, json, res) {
   }
   if (fn === 'balance_forecast') return json(200, balanceForecast(state, a.p_today))
   if (fn === 'budget_status') return json(200, budgetStatus(state, a.p_month))
+  return null
+}
+
+
+// ---- Fase 6: deudas e inversiones (réplica en JS de 20261224000006_wealth.sql; la SQL real se prueba en tests/db) ----
+function qtyAt(state, instrumentId, upto, extraTrades) {
+  let q = 0
+  for (const t of [...state.trades, ...(extraTrades || [])].filter((x) => x.instrument_id === instrumentId && (!upto || x.traded_on <= upto))) q += t.side === 'buy' ? t.quantity : -t.quantity
+  return Math.round(q * 1e8) / 1e8
+}
+function valuation(state, upto) {
+  const lim = upto ? `${upto}T23:59:59.999Z` : '9999-12-31T00:00:00Z'
+  const out = []
+  for (const i of state.instruments) {
+    const qty = qtyAt(state, i.id, upto)
+    if (qty <= 0) continue
+    const pr = state.prices.map((p, n) => ({ p, n })).filter((x) => x.p.instrument_id === i.id && x.p.as_of <= lim).sort((a, b) => b.p.as_of.localeCompare(a.p.as_of) || b.n - a.n)[0]?.p || null
+    let fx = 1
+    if (i.currency !== 'EUR') {
+      const f = state.fxRates.filter((x) => x.currency === i.currency && x.as_of <= lim).sort((a, b) => b.as_of.localeCompare(a.as_of))[0]
+      const lastTrade = state.trades.filter((t) => t.instrument_id === i.id && (!upto || t.traded_on <= upto)).sort((a, b) => b.traded_on.localeCompare(a.traded_on))[0]
+      fx = f ? f.rate : lastTrade ? lastTrade.fx_to_eur : null
+    }
+    out.push({ instrument_id: i.id, quantity: qty, price: pr ? pr.price : null, price_as_of: pr ? pr.as_of : null, price_source: pr ? pr.source : null, currency: i.currency, fx, value_eur: pr && fx != null ? round2(qty * pr.price * fx) : null })
+  }
+  return out
+}
+const debtOutstanding = (state, d) => Math.max(0, -(balances(state).find((b) => b.account_id === d.account_id)?.balance ?? 0))
+function sellsOk(state, instrumentId, trades) {
+  const list = trades.filter((t) => t.instrument_id === instrumentId).sort((a, b) => (a.traded_on === b.traded_on ? (a.side === 'buy' ? -1 : 1) - (b.side === 'buy' ? -1 : 1) : a.traded_on.localeCompare(b.traded_on)))
+  let q = 0
+  for (const t of list) { q += t.side === 'buy' ? t.quantity : -t.quantity; if (q < -1e-9) return false }
+  return true
+}
+function wealthRpc(state, fn, a, err, json, res) {
+  const noContent = () => { res.writeHead(204); return res.end() }
+  if (fn === 'instrument_valuation') return json(200, valuation(state, a.p_upto))
+  if (fn === 'save_debt') {
+    const existing = state.debts.find((d) => d.id === a.p_id)
+    const principal = Number(a.p_initial_principal)
+    if (a.p_payment_account_id && state.accounts.find((x) => x.id === a.p_payment_account_id)?.is_debt) return err('23514', 'payment account cannot be a debt')
+    const vals = { creditor: a.p_creditor, kind: a.p_kind, interest_rate: a.p_interest_rate == null ? null : Number(a.p_interest_rate), payment_amount: a.p_payment_amount == null ? null : Number(a.p_payment_amount), frequency: a.p_frequency, start_date: a.p_start_date, due_date: a.p_due_date ?? null, next_due_on: a.p_next_due_on ?? null, payment_account_id: a.p_payment_account_id ?? null, notes: a.p_notes ?? null }
+    if (existing) {
+      Object.assign(existing, vals, { initial_principal: principal })
+      const acc = state.accounts.find((x) => x.id === existing.account_id); if (acc) acc.name = vals.creditor
+      return json(200, a.p_id)
+    }
+    const out = Number(a.p_opening_outstanding)
+    if (!(out > 0)) return err('23514', 'opening outstanding must be positive')
+    if (out > principal) return err('23514', 'outstanding capital cannot exceed the initial principal')
+    const accId = uuid()
+    state.accounts.push({ id: accId, name: vals.creditor, type: 'other', institution: null, icon: 'landmark', color: '#E76F6F', initial_balance: -out, initial_balance_date: a.p_opening_date, currency: 'EUR', is_archived: false, include_in_net_worth: true, sort_order: 0, is_debt: true, created_at: new Date().toISOString() })
+    state.debts.push({ id: a.p_id, account_id: accId, ...vals, initial_principal: principal, is_archived: false, created_at: new Date().toISOString() })
+    return json(200, a.p_id)
+  }
+  if (fn === 'record_debt_payment') {
+    const d = state.debts.find((x) => x.id === a.p_debt_id)
+    if (!d) return err('P0002', 'debt not found', 404)
+    if (state.debtPayments.some((p) => p.id === a.p_id)) return json(200, a.p_id)
+    const principal = Number(a.p_principal), interest = Number(a.p_interest)
+    if (!['regular', 'extra'].includes(a.p_kind)) return err('22023', 'invalid payment kind')
+    if (!(principal >= 0 && interest >= 0 && principal + interest > 0)) return err('23514', 'payment must be positive')
+    const from = state.accounts.find((x) => x.id === a.p_from_account_id)
+    if (!from || from.is_debt) return err('23514', 'payment account cannot be a debt')
+    const debtAcc = state.accounts.find((x) => x.id === d.account_id)
+    if (a.p_paid_on < debtAcc.initial_balance_date) return err('22023', 'payment before the opening date of the debt')
+    if (principal > debtOutstanding(state, d) + 1e-9) return err('23514', 'principal exceeds the outstanding capital')
+    let transferId = null, interestTx = null
+    if (principal > 0) { transferId = a.p_id; pushTransfer(state, a.p_id, a.p_from_account_id, d.account_id, principal, a.p_paid_on, `Capital · ${d.creditor}`, a.p_notes) }
+    if (interest > 0) {
+      interestTx = uuid()
+      state.transactions.push({ id: interestTx, account_id: a.p_from_account_id, category_id: a.p_interest_category_id ?? null, type: 'expense', status: 'posted', amount: interest, description: `Intereses · ${d.creditor}`, notes: null, tags: [], occurred_on: a.p_paid_on, transfer_id: null, transfer_direction: null, created_at: new Date().toISOString() })
+    }
+    state.debtPayments.push({ id: a.p_id, debt_id: d.id, paid_on: a.p_paid_on, principal, interest, kind: a.p_kind, from_account_id: a.p_from_account_id, transfer_id: transferId, interest_tx_id: interestTx, notes: a.p_notes ?? null, created_at: new Date().toISOString() })
+    if (a.p_kind === 'regular' && d.next_due_on) d.next_due_on = occurrenceDate(d.next_due_on, d.frequency, null, 1)
+    return json(200, a.p_id)
+  }
+  if (fn === 'delete_debt_payment') {
+    const p = state.debtPayments.find((x) => x.id === a.p_id)
+    if (!p) return err('P0002', 'payment not found', 404)
+    if (p.transfer_id) { state.transactions = state.transactions.filter((t) => t.transfer_id !== p.transfer_id); state.transfers = state.transfers.filter((t) => t.id !== p.transfer_id) }
+    if (p.interest_tx_id) state.transactions = state.transactions.filter((t) => t.id !== p.interest_tx_id)
+    state.debtPayments = state.debtPayments.filter((x) => x.id !== p.id)
+    return noContent()
+  }
+  if (fn === 'set_debt_archived') {
+    const d = state.debts.find((x) => x.id === a.p_id)
+    if (!d) return err('P0002', 'debt not found', 404)
+    if (a.p_archived && debtOutstanding(state, d) > 0) return err('23514', 'debt still has outstanding capital')
+    d.is_archived = !!a.p_archived
+    const acc = state.accounts.find((x) => x.id === d.account_id); if (acc) acc.is_archived = !!a.p_archived
+    return noContent()
+  }
+  if (fn === 'delete_debt') {
+    const d = state.debts.find((x) => x.id === a.p_id)
+    if (!d) return err('P0002', 'debt not found', 404)
+    for (const p of state.debtPayments.filter((x) => x.debt_id === d.id)) {
+      if (p.transfer_id) { state.transactions = state.transactions.filter((t) => t.transfer_id !== p.transfer_id); state.transfers = state.transfers.filter((t) => t.id !== p.transfer_id) }
+      if (p.interest_tx_id) state.transactions = state.transactions.filter((t) => t.id !== p.interest_tx_id)
+    }
+    state.debtPayments = state.debtPayments.filter((x) => x.debt_id !== d.id)
+    state.debts = state.debts.filter((x) => x.id !== d.id)
+    state.accounts = state.accounts.filter((x) => x.id !== d.account_id)
+    return noContent()
+  }
+  if (fn === 'record_trade') {
+    const ins = state.instruments.find((x) => x.id === a.p_instrument_id)
+    if (!ins) return err('P0002', 'instrument not found', 404)
+    if (state.trades.some((t) => t.id === a.p_id)) return json(200, a.p_id)
+    const fx = Number(a.p_fx_to_eur)
+    if (ins.currency === 'EUR' && fx !== 1) return err('23514', 'EUR instruments use an exchange rate of 1')
+    if (a.p_account_id) { const acc = state.accounts.find((x) => x.id === a.p_account_id); if (!acc || acc.currency !== 'EUR' || acc.is_debt) return err('23514', 'the linked account must be a regular EUR account') }
+    if (!(Number(a.p_quantity) > 0) || !(Number(a.p_unit_price) > 0) || Number(a.p_fee) < 0) return err('23514', 'check violation')
+    const row = { id: a.p_id, instrument_id: ins.id, side: a.p_side, quantity: Number(a.p_quantity), unit_price: Number(a.p_unit_price), fee: Number(a.p_fee), fx_to_eur: fx, traded_on: a.p_traded_on, account_id: a.p_account_id ?? null, notes: a.p_notes ?? null, created_at: new Date().toISOString() }
+    if (!sellsOk(state, ins.id, [...state.trades, row])) return err('23514', 'sell exceeds the holdings at that date')
+    state.trades.push(row)
+    state.prices.push({ id: uuid(), instrument_id: ins.id, price: row.unit_price, as_of: new Date(Math.min(Date.parse(`${row.traded_on}T12:00:00Z`), Date.now())).toISOString(), source: 'trade', trade_id: row.id })
+    return json(200, a.p_id)
+  }
+  if (fn === 'delete_trade') {
+    const t = state.trades.find((x) => x.id === a.p_id)
+    if (!t) return err('P0002', 'trade not found', 404)
+    if (!sellsOk(state, t.instrument_id, state.trades.filter((x) => x.id !== t.id))) return err('23514', 'sell exceeds the holdings at that date')
+    state.trades = state.trades.filter((x) => x.id !== t.id)
+    state.prices = state.prices.filter((p) => p.trade_id !== t.id)
+    return noContent()
+  }
   return null
 }
 
@@ -381,16 +521,17 @@ function startMock(port = 54321) {
           return json(200, gone.length)
         }
         {
-          const handled = planningRpc(state, fn, a, err, json, res)
+          let handled = planningRpc(state, fn, a, err, json, res)
+          if (handled === null) handled = wealthRpc(state, fn, a, err, json, res)
           if (handled !== null) return handled
         }
         return err('42883', 'unknown function ' + fn, 404)
       }
 
-      const tables = { accounts: state.accounts, categories: state.categories, transactions: state.transactions, transfers: state.transfers, import_batches: state.importBatches, import_rows: state.importRows, recurring_rules: state.recurringRules, scheduled_transactions: state.scheduled, budgets: state.budgets, savings_goals: state.goals, goal_contributions: state.contributions, savings_goal_progress: goalsView(state), profiles: [state.profile], user_preferences: [state.preferences], dashboard_preferences: [state.dashboardPrefs] }
-      if (name === 'account_balances') return reply(balances(state))
+      const tables = { accounts: state.accounts, categories: state.categories, transactions: state.transactions, transfers: state.transfers, import_batches: state.importBatches, import_rows: state.importRows, recurring_rules: state.recurringRules, scheduled_transactions: state.scheduled, budgets: state.budgets, savings_goals: state.goals, goal_contributions: state.contributions, savings_goal_progress: goalsView(state), account_balances: balances(state), debts: state.debts, debt_payments: state.debtPayments, instruments: state.instruments, investment_trades: state.trades, investment_prices: state.prices, fx_rates: state.fxRates, profiles: [state.profile], user_preferences: [state.preferences], dashboard_preferences: [state.dashboardPrefs] }
       const rows = tables[name]
       if (!rows) return json(404, { message: 'unknown table ' + name })
+      if ((state.failTables || []).includes(name)) return err('PGRST205', `Could not find the table public.${name}`, 404)
 
       const reserved = new Set(['select', 'order', 'limit', 'offset', 'columns', 'on_conflict', 'user_id']) // el mock es de un solo usuario
       const matches = (row) => {
@@ -463,6 +604,28 @@ function startMock(port = 54321) {
             if (!(Number(r.amount) !== 0)) return err('23514', 'check violation')
             const row = { id: uuid(), note: null, created_at: new Date().toISOString(), ...r, amount: Number(r.amount) }
             state.contributions.push(row); created.push(row)
+          } else if (name === 'instruments') {
+            if (state.failTables?.includes('instruments')) return err('42P01', 'relation "instruments" does not exist', 404)
+            if (state.instruments.some((x) => x.kind === r.kind && x.symbol.toUpperCase() === String(r.symbol).toUpperCase())) return err('23505', 'duplicate key value violates unique constraint', 409)
+            if ((r.provider === 'manual') !== (r.external_id == null) || (r.provider === 'coingecko' && (r.kind !== 'crypto' || r.currency !== 'EUR')) || (r.provider === 'twelvedata' && r.kind !== 'stock')) return err('23514', 'check violation')
+            const row = { id: uuid(), isin: null, external_id: null, is_archived: false, created_at: new Date().toISOString(), ...r }
+            state.instruments.push(row); created.push(row)
+          } else if (name === 'investment_prices') {
+            if (!state.instruments.some((x) => x.id === r.instrument_id)) return err('23503', 'foreign key violation', 409)
+            if (!(Number(r.price) > 0)) return err('23514', 'check violation')
+            if (state.prices.some((x) => x.instrument_id === r.instrument_id && x.source === r.source && x.as_of === r.as_of)) {
+              if (!ignore) return err('23505', 'duplicate key value violates unique constraint', 409)
+              continue
+            }
+            const row = { id: uuid(), ...r, price: Number(r.price) }
+            state.prices.push(row); created.push(row)
+          } else if (name === 'fx_rates') {
+            if (state.fxRates.some((x) => x.currency === r.currency && x.source === r.source && x.as_of === r.as_of)) {
+              if (!ignore) return err('23505', 'duplicate key value violates unique constraint', 409)
+              continue
+            }
+            const row = { id: uuid(), ...r, rate: Number(r.rate) }
+            state.fxRates.push(row); created.push(row)
           } else return json(404, { message: 'cannot insert into ' + name })
         }
         if (wantsRows) return reply(created, 201)
@@ -505,6 +668,7 @@ function startMock(port = 54321) {
         for (const t of targets) {
           const i = rows.indexOf(t); if (i >= 0) rows.splice(i, 1)
           if (name === 'transfers') state.transactions = state.transactions.filter((x) => x.transfer_id !== t.id)
+          if (name === 'instruments') { state.trades = state.trades.filter((x) => x.instrument_id !== t.id); state.prices = state.prices.filter((x) => x.instrument_id !== t.id) }
           if (name === 'savings_goals') state.contributions = state.contributions.filter((x) => x.goal_id !== t.id)
           if (name === 'categories') {
             for (const x of state.transactions) if (x.category_id === t.id) x.category_id = null
