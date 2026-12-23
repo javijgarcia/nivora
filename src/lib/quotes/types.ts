@@ -3,7 +3,7 @@
 export type QuoteProviderId = 'manual' | 'twelvedata' | 'coingecko'
 
 export interface QuoteTarget {
-  /** id del instrumento en NIVORA (para casar resultados). */
+  /** id del instrumento en Óbolos (para casar resultados). */
   id: string
   symbol: string
   /** Identificador del proveedor: "AAPL:NASDAQ" (Twelve Data) o "bitcoin" (CoinGecko). */

@@ -1,8 +1,8 @@
 {
-  "name": "nivora",
+  "name": "obolos",
   "version": "0.1.0",
   "private": true,
-  "description": "NIVORA — finanzas personales. Tu dinero. Tu visión. Tu control.",
+  "description": "Óbolos — finanzas personales. Tu dinero. Tu visión. Tu control.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

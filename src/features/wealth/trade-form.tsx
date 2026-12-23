@@ -64,7 +64,7 @@ export function TradeForm({
           <Input id="t-notes" name="notes" maxLength={120} autoComplete="off" />
         </Field>
         <Button type="submit" className="w-full" disabled={pending}>{pending ? 'Guardando…' : side === 'buy' ? 'Registrar compra' : 'Registrar venta'}</Button>
-        <p className="text-xs text-muted">NIVORA solo lleva el registro: no compra ni vende nada en ningún broker.</p>
+        <p className="text-xs text-muted">Óbolos solo lleva el registro: no compra ni vende nada en ningún broker.</p>
       </form>
     </Card>
   )

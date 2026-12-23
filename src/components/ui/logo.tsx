@@ -1,33 +1,24 @@
 import { cn } from '@/lib/utils'
 
-/** Símbolo NIVORA: una "N" que dibuja una línea ascendente. Original, sin elementos de terceros. */
-export function NivoraMark({ className, size = 40 }: { className?: string; size?: number }) {
+/** Símbolo de Óbolos (logo del propietario: glifo plateado sobre negro, /icons/obolos-mark.png). */
+export function ObolosMark({ className, size = 40 }: { className?: string; size?: number }) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 512 512"
+    <span
       aria-hidden="true"
-      className={cn('shrink-0', className)}
+      className={cn('grid shrink-0 place-items-center bg-black', className)}
+      style={{ width: size, height: size, borderRadius: size * 0.22 }}
     >
-      <rect width="512" height="512" rx="112" fill="#102B35" />
-      <path
-        d="M150 372V140l212 232V140"
-        fill="none"
-        stroke="#67D6AD"
-        strokeWidth="46"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/icons/obolos-mark.png" alt="" width={size * 0.56} height={size * 0.56 * (428 / 392)} draggable={false} />
+    </span>
   )
 }
 
 export function Wordmark({ className }: { className?: string }) {
   return (
     <span className={cn('flex items-center gap-2.5', className)}>
-      <NivoraMark size={32} />
-      <span className="text-lg font-bold tracking-[0.18em]">NIVORA</span>
+      <ObolosMark size={32} />
+      <span className="text-lg font-bold tracking-[0.18em]">ÓBOLOS</span>
     </span>
   )
 }

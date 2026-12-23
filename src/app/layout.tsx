@@ -4,10 +4,10 @@ import { PwaRegister } from '@/components/pwa-register'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: { default: 'NIVORA', template: '%s · NIVORA' },
+  title: { default: 'Óbolos', template: '%s · Óbolos' },
   description: 'Tu dinero. Tu visión. Tu control.',
-  applicationName: 'NIVORA',
-  appleWebApp: { capable: true, title: 'NIVORA', statusBarStyle: 'default' },
+  applicationName: 'Óbolos',
+  appleWebApp: { capable: true, title: 'Óbolos', statusBarStyle: 'default' },
   formatDetection: { telephone: false },
   // App privada: que los buscadores no la indexen
   robots: { index: false, follow: false },

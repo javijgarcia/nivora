@@ -75,7 +75,7 @@ export class NivoraDB extends Dexie {
   meta!: Table<MetaRow, string>
 
   constructor() {
-    super('nivora')
+    super('nivora') // nombre histórico: NO se renombra para no perder la cola offline de los dispositivos ya instalados
     this.version(1).stores({
       outbox: 'id, user_id, status, created_at',
       accounts: 'id, user_id',

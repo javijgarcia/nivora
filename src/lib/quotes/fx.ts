@@ -7,7 +7,7 @@ export interface FxErr { currency: string; ok: false; error: string }
 export type FxResult = FxOk | FxErr
 
 /**
- * Frankfurter (BCE, sin clave) devuelve "unidades de divisa por 1 EUR". NIVORA guarda EUR por 1 unidad.
+ * Frankfurter (BCE, sin clave) devuelve "unidades de divisa por 1 EUR". Óbolos guarda EUR por 1 unidad.
  * ⚠ El formato v2 no está verificado contra la API real: el parser es tolerante y acepta
  *   (a) v1: { date, rates: { USD: 1.08 } }  (b) v2: [{ date, base, quote, rate }] o { rates: {...} }.
  */

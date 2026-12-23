@@ -1,24 +1,29 @@
-/* Genera los PNG de la PWA a partir del símbolo NIVORA. Uso: npm run icons */
+/* Genera los PNG de la PWA a partir del símbolo de Óbolos (assets/obolos-mark.png, glifo plateado con fondo transparente).
+   Uso: npm run icons */
 const { chromium } = require('playwright')
 const fs = require('node:fs')
 const path = require('node:path')
 
-const MARK = '<path d="M150 372V140l212 232V140" fill="none" stroke="#67D6AD" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>'
-const svg = (rounded) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%"><rect width="512" height="512" ${rounded ? 'rx="112"' : ''} fill="#102B35"/>${MARK}</svg>`
+const mark = 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, '..', 'assets', 'obolos-mark.png')).toString('base64')
+// `scale`: ancho del glifo respecto al lado del icono. Los maskable dejan margen extra (zona segura del 80 %).
+const html = (rounded, scale) =>
+  `<style>html,body{margin:0;background:transparent}
+  .t{width:100vw;height:100vh;background:#000;${rounded ? 'border-radius:22%;' : ''}display:grid;place-items:center}
+  img{width:${scale * 100}vw;height:auto;display:block}</style><div class="t"><img src="${mark}"></div>`
 
 const targets = [
-  { file: 'public/icons/icon-192.png', size: 192, rounded: true, transparent: true },
-  { file: 'public/icons/icon-512.png', size: 512, rounded: true, transparent: true },
-  { file: 'public/icons/maskable-512.png', size: 512, rounded: false, transparent: false },
-  { file: 'src/app/apple-icon.png', size: 180, rounded: false, transparent: false },
+  { file: 'public/icons/icon-192.png', size: 192, rounded: true, transparent: true, scale: 0.5 },
+  { file: 'public/icons/icon-512.png', size: 512, rounded: true, transparent: true, scale: 0.5 },
+  { file: 'public/icons/maskable-512.png', size: 512, rounded: false, transparent: false, scale: 0.42 },
+  { file: 'src/app/apple-icon.png', size: 180, rounded: false, transparent: false, scale: 0.5 },
+  { file: 'src/app/icon.png', size: 512, rounded: true, transparent: true, scale: 0.56 },
 ]
 
 ;(async () => {
   const browser = await chromium.launch()
   for (const t of targets) {
     const page = await browser.newPage({ viewport: { width: t.size, height: t.size } })
-    await page.setContent(`<style>html,body{margin:0;background:transparent}svg{display:block}</style>${svg(t.rounded)}`)
+    await page.setContent(html(t.rounded, t.scale))
     const out = path.join(process.cwd(), t.file)
     fs.mkdirSync(path.dirname(out), { recursive: true })
     await page.screenshot({ path: out, omitBackground: t.transparent })

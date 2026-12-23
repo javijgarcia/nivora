@@ -191,7 +191,7 @@ export function QuickAdd({
     return (
       <Notice>
         Necesitas al menos una cuenta para registrar movimientos.{' '}
-        {online ? 'Créala desde Patrimonio → Cuentas.' : 'Abre NIVORA con conexión para crear una o recuperar las que ya tienes.'}
+        {online ? 'Créala desde Patrimonio → Cuentas.' : 'Abre Óbolos con conexión para crear una o recuperar las que ya tienes.'}
       </Notice>
     )
   }

@@ -33,7 +33,7 @@ export default async function InvestmentsPage({ searchParams }: { searchParams: 
         {sp.deleted ? <Notice tone="success">Activo eliminado.</Notice> : null}
         {ov === null ? <Notice tone="error">Falta aplicar la migración de la Fase 6 (<code>20261224000006_wealth.sql</code>).</Notice> : null}
         {ov !== null && positions.length === 0 ? (
-          <EmptyState icon={<LineChart className="size-6" aria-hidden="true" />} title="Sin inversiones" description="Añade un activo y registra tus compras y ventas para ver su valor, rentabilidad y distribución. NIVORA solo lleva el registro: no opera por ti." action={<Link href="/investments/new" className={buttonClasses('primary')}>Añadir un activo</Link>} />
+          <EmptyState icon={<LineChart className="size-6" aria-hidden="true" />} title="Sin inversiones" description="Añade un activo y registra tus compras y ventas para ver su valor, rentabilidad y distribución. Óbolos solo lleva el registro: no opera por ti." action={<Link href="/investments/new" className={buttonClasses('primary')}>Añadir un activo</Link>} />
         ) : null}
         {ov !== null && positions.length > 0 && t ? (
           <>

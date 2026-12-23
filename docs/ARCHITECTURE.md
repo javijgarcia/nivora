@@ -1,4 +1,4 @@
-# NIVORA · Arquitectura (Fases 1–5)
+# Óbolos · Arquitectura (Fases 1–5)
 
 ## 1. Stack
 
@@ -112,6 +112,11 @@ Tablas de fases posteriores (recurrentes, importación, inversiones, deudas, pre
 - **Proveedores** (`src/lib/quotes`, solo servidor): `manual` (fondos), `twelvedata` (acciones), `coingecko` (cripto en EUR) y Frankfurter/BCE (divisas). Claves solo en variables de entorno del servidor, en cabecera (nunca en la URL), sin `NEXT_PUBLIC_`. Nunca se inventa una cotización: se guarda la fecha que da el proveedor y, si falla, se conserva el último precio y se marca «desactualizado» (cripto 24 h, acciones 5 días, fondos 7 días).
 - La actualización se ejecuta con la sesión de la persona (al abrir si hay datos viejos —máx. cada 6 h— o con el botón). No hay tarea en segundo plano porque necesitaría la `service_role`.
 - Sin la migración, Deudas/Inversiones/inicio muestran un aviso y el resto sigue funcionando.
+
+### Cambio de nombre a Óbolos (v0.6.1, sin migración)
+- Nombre visible, manifest, título, SW, iconos (favicon, apple-touch, PWA 192/512/maskable) y wordmark «ÓBOLOS» generados desde el logo (`assets/obolos-mark.png`; regenerar con `npm run icons`). El fondo del splash es negro, como el logo.
+- **Identificadores técnicos que NO cambian a propósito:** la base IndexedDB `nivora`, las claves `nivora:*` / `nivora.*` de localStorage y el prefijo histórico de las migraciones SQL. Renombrarlos haría perder la cola offline y preferencias de los dispositivos ya instalados. El service worker pasa a `obolos-v2` y borra las cachés `nivora-*` antiguas.
+- Pendiente de tu lado: en el iPhone, borra el icono antiguo y vuelve a «Añadir a pantalla de inicio» para que Safari coja el nombre y el icono nuevos (iOS los guarda al instalar). Si quieres, renombra también el proyecto en Vercel/GitHub.
 
 ### Ajustes v0.5.1 (sin migración)
 - **Inicio sencillo** (a petición, inspirado en Neto): patrimonio neto en grande (solo total y variación), «Gastado hoy» (gastos realizados hoy; los traspasos no cuentan; respeta «ocultar saldos») y últimos movimientos. Los demás módulos siguen en *Personalizar*, ocultos por defecto. Un layout guardado antes de existir `spent_today` se sustituye **una sola vez** por el sencillo; si ya personalizas, se respeta.

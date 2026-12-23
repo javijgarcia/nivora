@@ -40,7 +40,7 @@ export function InstrumentForm({
       <Field label="ISIN (opcional)" htmlFor="isin" error={fe.isin}>
         <Input id="isin" name="isin" defaultValue={initial.isin} maxLength={12} placeholder="IE00B4L5Y983" autoComplete="off" />
       </Field>
-      <Field label="Divisa" htmlFor="currency" error={fe.currency} hint="Divisa en la que cotiza. NIVORA lo convierte a EUR.">
+      <Field label="Divisa" htmlFor="currency" error={fe.currency} hint="Divisa en la que cotiza. Óbolos lo convierte a EUR.">
         <Input id="currency" name="currency" defaultValue={initial.currency} maxLength={3} placeholder="EUR" autoComplete="off" required />
       </Field>
       <Field label="Cotización" htmlFor="provider" error={fe.provider}>

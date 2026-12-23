@@ -72,7 +72,7 @@ export function Sidebar() {
   const pathname = usePathname()
   return (
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-border bg-surface p-4 md:flex">
-      <Link href="/" className="mb-8 mt-2 px-2" aria-label="NIVORA, ir al inicio">
+      <Link href="/" className="mb-8 mt-2 px-2" aria-label="Óbolos, ir al inicio">
         <Wordmark />
       </Link>
       <nav aria-label="Navegación principal" className="flex flex-1 flex-col gap-1">

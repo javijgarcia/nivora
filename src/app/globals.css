@@ -4,7 +4,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* -----------------------------------------------------------------------------
-   Tokens de diseño NIVORA
+   Tokens de diseño Óbolos
    Paleta base: petróleo #102B35 · menta #67D6AD · verde #238B70 ·
                 blanco cálido #F4F7F5 · gris suave #E8EFEC · coral #E76F6F
    Los tonos de TEXTO se oscurecen/aclaran donde la paleta base no llega a 4.5:1

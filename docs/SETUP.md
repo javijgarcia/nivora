@@ -98,10 +98,10 @@ Regístrate en `/register`. La primera vez se crean automáticamente tu perfil, 
 ## 5. Instalar en el iPhone y probar el modo offline
 
 1. Abre la URL en **Safari** (no en Chrome) → botón Compartir → **Añadir a pantalla de inicio**.
-2. Abre NIVORA desde el icono, inicia sesión y deja que cargue **una vez con conexión** (así guarda cuentas y categorías en el dispositivo).
+2. Abre Óbolos desde el icono, inicia sesión y deja que cargue **una vez con conexión** (así guarda cuentas y categorías en el dispositivo).
 3. Crea al menos una cuenta.
-4. **Modo avión** → abre NIVORA desde el icono → debe mostrar "Sin conexión" con el formulario → registra un gasto → debe decir "Guardado en el dispositivo".
-5. Quita el modo avión → abre NIVORA → el movimiento debe aparecer en *Actividad* y el saldo actualizarse.
+4. **Modo avión** → abre Óbolos desde el icono → debe mostrar "Sin conexión" con el formulario → registra un gasto → debe decir "Guardado en el dispositivo".
+5. Quita el modo avión → abre Óbolos → el movimiento debe aparecer en *Actividad* y el saldo actualizarse.
 
 ### Lista de comprobación en iPhone (no he podido probarla yo)
 

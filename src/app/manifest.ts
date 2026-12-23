@@ -3,15 +3,15 @@ import type { MetadataRoute } from 'next'
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: '/',
-    name: 'NIVORA · Finanzas personales',
-    short_name: 'NIVORA',
+    name: 'Óbolos · Finanzas personales',
+    short_name: 'Óbolos',
     description: 'Tu dinero. Tu visión. Tu control.',
     lang: 'es',
     start_url: '/',
     scope: '/',
     display: 'standalone',
     orientation: 'portrait',
-    background_color: '#102B35',
+    background_color: '#000000',
     theme_color: '#102B35',
     categories: ['finance', 'productivity'],
     icons: [

@@ -1353,7 +1353,7 @@ async function main() {
 
       // --- Ajustes
       await page.goto(APP + '/settings')
-      check('Ajustes enlaza con Inversiones y Deudas y muestra v0.6 · Fase 6', (await page.locator('a[href="/investments"]').count()) === 1 && (await page.locator('a[href="/debts"]').count()) === 1 && /v0\.6 · Fase 6/.test(await page.locator('main').innerText()))
+      check('Ajustes enlaza con Inversiones y Deudas y muestra v0.6 · Fase 6', (await page.locator('a[href="/investments"]').count()) === 1 && (await page.locator('a[href="/debts"]').count()) === 1 && /v0.6.1 · Fase 6/.test(await page.locator('main').innerText()))
       await page.emulateMedia({ colorScheme: 'dark' })
       await page.goto(APP + '/investments')
       await page.screenshot({ path: path.join(SHOTS, '29-investments-dark.png'), fullPage: true })

@@ -108,7 +108,7 @@ export default async function SettingsPage() {
         <PrivacyPanel initialAutoHide={preferences.auto_hide_on_open} />
         <OfflinePanel />
         <AccountPanel userId={user!.id} />
-        <p className="pb-2 text-center text-xs text-muted">NIVORA v0.6 · Fase 6 · Tu dinero. Tu visión. Tu control.</p>
+        <p className="pb-2 text-center text-xs text-muted">Óbolos v0.6.1 · Fase 6 · Tu dinero. Tu visión. Tu control.</p>
       </div>
     </Page>
   )

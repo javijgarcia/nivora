@@ -1,5 +1,5 @@
 /*
- * NIVORA · Service Worker
+ * Óbolos · Service Worker
  *
  * Política de seguridad (datos financieros):
  *   - NUNCA se cachea HTML autenticado, respuestas de la API de Supabase ni RSC.
@@ -11,7 +11,7 @@
  *   2. fetch    → estáticos: cache-first · navegaciones: red primero, y si no hay red → /offline.
  *   3. El resto (API, RSC, POST…) pasa directo a la red sin tocar.
  */
-const VERSION = 'nivora-v1'
+const VERSION = 'obolos-v2'
 const CACHE = `${VERSION}-static`
 const OFFLINE_URL = '/offline'
 const PRECACHE = ['/icons/icon-192.png', '/icons/icon-512.png']
@@ -46,7 +46,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys()
-      await Promise.all(keys.filter((k) => k.startsWith('nivora-') && k !== CACHE).map((k) => caches.delete(k)))
+      await Promise.all(keys.filter((k) => (k.startsWith('nivora-') || k.startsWith('obolos-')) && k !== CACHE).map((k) => caches.delete(k)))
       await self.clients.claim()
     })(),
   )
