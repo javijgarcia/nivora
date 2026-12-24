@@ -32,6 +32,19 @@
   --viz-income: #238b70;
   --viz-expense: #6a5ba8;
   --viz-grid: #d5e0db;
+
+  /* Motion · guía única de movimiento (ver docs/ARCHITECTURE.md «Sistema de motion»).
+     Solo transform y opacity en animaciones continuas. */
+  --dur-instant: 100ms; /* pulsación, interruptores */
+  --dur-fast: 180ms; /* hover, estados, menús */
+  --dur-base: 260ms; /* entrada de tarjetas y paneles */
+  --dur-slow: 600ms; /* cifras, barras y gráficos al cambiar el dato */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-inout: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1.15); /* solo confirmaciones de éxito */
+  --press-scale: 0.97; /* botones */
+  --press-scale-card: 0.985; /* tarjetas */
+  --reveal-distance: 8px;
 }
 
 .dark {
@@ -55,6 +68,12 @@
   --viz-income: #2aae86;
   --viz-expense: #9887ef;
   --viz-grid: #1f4252;
+}
+
+/* Todas las utilidades `transition` del proyecto heredan la misma duración y curva */
+@theme {
+  --default-transition-duration: var(--dur-fast);
+  --default-transition-timing-function: var(--ease-out);
 }
 
 @theme inline {
@@ -130,14 +149,14 @@
   scroll-snap-align: start;
 }
 
-/* Microinteracción de guardado */
+/* Microinteracciones (todas con los tokens de motion) */
 @keyframes pop {
   0% {
     transform: scale(0.6);
     opacity: 0;
   }
   60% {
-    transform: scale(1.12);
+    transform: scale(1.08);
     opacity: 1;
   }
   100% {
@@ -146,7 +165,7 @@
 }
 @keyframes slide-up {
   from {
-    transform: translateY(12px);
+    transform: translateY(var(--reveal-distance));
     opacity: 0;
   }
   to {
@@ -154,20 +173,124 @@
     opacity: 1;
   }
 }
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
 .animate-pop {
-  animation: pop 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  animation: pop var(--dur-base) var(--ease-spring) both;
 }
 .animate-slide-up {
-  animation: slide-up 0.25s ease-out both;
+  animation: slide-up var(--dur-base) var(--ease-out) both;
+}
+.animate-fade {
+  animation: fade-in var(--dur-fast) var(--ease-out) both;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .animate-pop,
-  .animate-slide-up {
-    animation: none;
+/* Respuesta táctil: una sola definición para botones y tarjetas pulsables */
+.press,
+.press-card {
+  transition-property: transform, background-color, opacity, filter, border-color;
+}
+.press:active {
+  transform: scale(var(--press-scale));
+}
+.press-card:active {
+  transform: scale(var(--press-scale-card));
+}
+
+/* Entrada escalonada de bloques (usa style={{ '--i': n }}; máx. 5 escalones de 40 ms) */
+.reveal {
+  /* backwards (no both): al terminar no deja un transform que cree contexto de apilamiento */
+  animation: slide-up var(--dur-base) var(--ease-out) backwards;
+  animation-delay: calc(min(var(--i, 0), 4) * 40ms);
+}
+
+/* Gráficos: solo transform/opacity (y el trazo del SVG). Se repiten al cambiar los datos (key). */
+@keyframes draw-line {
+  from {
+    stroke-dashoffset: 1;
   }
-  * {
-    scroll-behavior: auto !important;
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes grow-y {
+  from {
+    transform: scaleY(0.001);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+.chart-line {
+  stroke-dasharray: 1;
+  animation: draw-line var(--dur-slow) var(--ease-out) both;
+}
+.chart-area {
+  animation: fade-in var(--dur-slow) var(--ease-out) 120ms both;
+}
+.chart-bar {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: grow-y var(--dur-slow) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 30ms);
+}
+.chart-fade {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+/* Hojas y paneles (<dialog> nativo): entrada suave. La salida es inmediata (Safari aún no anima display). */
+@keyframes sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+dialog[open] {
+  animation: sheet-in var(--dur-base) var(--ease-out);
+}
+dialog[open]::backdrop {
+  animation: fade-in var(--dur-base) var(--ease-out);
+}
+
+/* Contenido de página: aparece cuando llega (no retrasa nada, solo suaviza la entrada) */
+.page-enter {
+  animation: fade-in var(--dur-fast) var(--ease-out) backwards;
+}
+
+/* Hito de objetivo conseguido: un único destello discreto */
+@keyframes glow {
+  from {
+    box-shadow: 0 0 0 0 rgb(103 214 173 / 0.6);
+  }
+  to {
+    box-shadow: 0 0 0 7px rgb(103 214 173 / 0);
+  }
+}
+.animate-glow {
+  animation: glow 800ms var(--ease-out) 1;
+}
+
+/* Reducción de movimiento: sin desplazamientos, sin bucles (spinner y skeleton quedan estáticos),
+   las animaciones de entrada saltan a su estado final. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
   }
 }

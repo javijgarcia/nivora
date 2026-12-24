@@ -113,8 +113,10 @@ export function NetWorthChart({ points }: { points: NetWorthPoint[] }) {
           </linearGradient>
         </defs>
         <line x1={L} x2={R} y1={B} y2={B} stroke="#F4F7F5" strokeOpacity="0.18" strokeWidth="1" />
-        <path d={area} fill={`url(#${id}-fill)`} />
-        <path d={line} fill="none" stroke="#67D6AD" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        <g key={vals.join(',')}>
+          <path className="chart-area" d={area} fill={`url(#${id}-fill)`} />
+          <path className="chart-line" pathLength={1} d={line} fill="none" stroke="#67D6AD" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        </g>
         {active !== null ? <line x1={x(active)} x2={x(active)} y1={T - 4} y2={B} stroke="#F4F7F5" strokeOpacity="0.45" strokeWidth="1" /> : null}
         <circle cx={x(shown)} cy={y(points[shown]!.netCents)} r="4" fill="#67D6AD" stroke="#1B4A55" strokeWidth="2" />
         {labelIdx.map((i) => (
@@ -238,9 +240,9 @@ export function MonthlyBars({ months }: { months: MonthPoint[] }) {
           const inc = barPath(cx, -1, m.incomeCents)
           const exp = barPath(cx, 1, m.expenseCents)
           return (
-            <g key={m.month} opacity={dim ? 0.45 : 1}>
-              {inc ? <path d={inc} fill="var(--viz-income)" /> : null}
-              {exp ? <path d={exp} fill="var(--viz-expense)" /> : null}
+            <g key={m.month} className="chart-fade" opacity={dim ? 0.45 : 1}>
+              {inc ? <path key={`i${m.incomeCents}`} className="chart-bar" style={{ '--i': i } as React.CSSProperties} d={inc} fill="var(--viz-income)" /> : null}
+              {exp ? <path key={`e${m.expenseCents}`} className="chart-bar" style={{ '--i': i } as React.CSSProperties} d={exp} fill="var(--viz-expense)" /> : null}
               <text x={cx} y={H - 5} fontSize="11" textAnchor="middle" fill="var(--muted)" fontWeight={active === i ? 700 : 400}>
                 {monthLabel(m.month)}
               </text>

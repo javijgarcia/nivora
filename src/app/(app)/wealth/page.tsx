@@ -42,7 +42,7 @@ export default async function WealthPage() {
             <Link
               key={a.id}
               href={`/accounts/${a.id}`}
-              className="w-44 shrink-0 rounded-card p-4 shadow-card transition active:scale-[0.98]"
+              className="w-44 shrink-0 rounded-card p-4 shadow-card press-card"
               style={{ backgroundColor: a.color, color: readableOn(a.color) }}
             >
               <AccountTypeIcon type={a.type} className="size-6" />

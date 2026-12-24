@@ -38,7 +38,7 @@ export function AddMenu() {
         <ul className="space-y-2" data-testid="add-menu">
           {ACCOUNT_OPTIONS.map((o) => (
             <li key={o.type}>
-              <Link href={`/accounts/new?type=${o.type}`} className="flex min-h-14 items-center gap-3 rounded-2xl border border-border px-3 py-2 transition active:scale-[0.99]">
+              <Link href={`/accounts/new?type=${o.type}`} className="flex min-h-14 items-center gap-3 rounded-2xl border border-border px-3 py-2 press-card">
                 <span className="grid size-10 place-items-center rounded-xl bg-surface-2"><AccountTypeIcon type={o.type} className="size-5" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold">{ACCOUNT_TYPE_LABEL[o.type]}</span>
@@ -47,11 +47,11 @@ export function AddMenu() {
               </Link>
             </li>
           ))}
-          <li><Link href="/debts/new" className="flex min-h-14 items-center gap-3 rounded-2xl border border-border px-3 py-2 transition active:scale-[0.99]">
+          <li><Link href="/debts/new" className="flex min-h-14 items-center gap-3 rounded-2xl border border-border px-3 py-2 press-card">
             <span className="grid size-10 place-items-center rounded-xl bg-surface-2"><Building2 className="size-5" aria-hidden="true" /></span>
             <span className="min-w-0 flex-1"><span className="block font-semibold">Hipoteca o préstamo</span><span className="block text-xs text-muted">Deudas con su cuadro de pagos</span></span>
           </Link></li>
-          <li><Link href="/investments/new" className="flex min-h-14 items-center gap-3 rounded-2xl border border-border px-3 py-2 transition active:scale-[0.99]">
+          <li><Link href="/investments/new" className="flex min-h-14 items-center gap-3 rounded-2xl border border-border px-3 py-2 press-card">
             <span className="grid size-10 place-items-center rounded-xl bg-surface-2"><CandlestickChart className="size-5" aria-hidden="true" /></span>
             <span className="min-w-0 flex-1"><span className="block font-semibold">Inversión</span><span className="block text-xs text-muted">Acciones, cripto y fondos</span></span>
           </Link></li>

@@ -43,7 +43,7 @@ export default async function AccountsPage() {
           {active.map((a) => (
             <li key={a.id}>
               <Link href={`/accounts/${a.id}`} className="block">
-              <Card className="flex items-center gap-3 transition active:scale-[0.99]">
+              <Card className="flex items-center gap-3 press-card">
                 <span
                   className="grid size-12 shrink-0 place-items-center rounded-2xl"
                   style={{ backgroundColor: a.color, color: readableOn(a.color) }}

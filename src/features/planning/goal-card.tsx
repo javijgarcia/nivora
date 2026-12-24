@@ -1,4 +1,5 @@
 import { CategoryIcon } from '@/components/icons'
+import { Progress } from '@/components/ui/progress'
 import { Amount } from '@/features/privacy/amount'
 import { readableOn } from '@/lib/color'
 import { decimalToCents } from '@/lib/money'
@@ -29,9 +30,7 @@ export function GoalSummary({ goal, today }: { goal: GoalRow; today: string }) {
         </div>
         <p className="shrink-0 text-sm font-semibold tabular-nums" data-testid="goal-percent">{Math.floor(m.percent)} %</p>
       </div>
-      <div className="h-2.5 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(m.percent)} aria-label={`${goal.name}: ${Math.floor(m.percent)} % conseguido`}>
-        <div className="h-full rounded-full" style={{ width: `${m.percent}%`, backgroundColor: goal.color }} />
-      </div>
+      <Progress className="h-2.5" value={m.percent} valueNow={Math.floor(m.percent)} label={`${goal.name}: ${Math.floor(m.percent)} % conseguido`} color={goal.color} celebrate />
       <p className="flex justify-between text-sm text-muted">
         <span><Amount cents={saved} /> de <Amount cents={target} /></span>
         <span>{m.done ? '¡Conseguido!' : <>Faltan <Amount cents={m.remainingCents} /></>}</span>

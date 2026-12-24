@@ -154,7 +154,25 @@ Tablas de fases posteriores (recurrentes, importación, inversiones, deudas, pre
 
 Tokens CSS en `globals.css`; los textos de color se ajustan donde la paleta base no llega a 4.5:1 (p. ej. texto de gasto en claro `#B93C3C`, no el coral puro). El texto sobre colores elegidos por el usuario (cuentas, categorías) se calcula por contraste (`lib/color.ts`, con test). Zonas seguras de iOS con `env(safe-area-inset-*)`; `viewport-fit=cover`; campos a 16 px para evitar el zoom de iOS; objetivos táctiles ≥ 44 px; `prefers-reduced-motion` respetado.
 
-## 6. Pruebas (366 + 296)
+### Sistema de motion (v0.6.2, sin migración, coste cero, sin dependencias nuevas)
+
+Una sola guía en `globals.css` (variables `--dur-*`, `--ease-*`, `--press-scale*`, `--reveal-distance`); `--default-transition-*` de Tailwind las hereda, así que todas las utilidades `transition` comparten duración y curva. Solo `transform` y `opacity` en animaciones continuas.
+
+| Pieza | Dónde | Regla |
+|---|---|---|
+| Conteo de cifras | `Amount` + `lib/motion.ts` | Solo cuando el importe cambia (nunca en el primer render); termina siempre en el céntimo exacto; si se interrumpe queda el valor real |
+| Fundido ocultar/mostrar saldos | `Amount` | Solo al conmutar |
+| Pulsar | `.press`, `.press-card` | 0,97 botones · 0,985 tarjetas |
+| Entrada del inicio | `.reveal` | Escalonado de 40 ms, máx. 5 pasos |
+| Entrada de páginas | `Page` (`.page-enter`) | Fundido de 180 ms al llegar el contenido; no retrasa datos |
+| Hojas `<dialog>` | `dialog[open]` | Entrada suave; la salida es inmediata (Safari no anima `display`) |
+| Gráficos | `.chart-line/.chart-area/.chart-bar` | Dibujan al montar y al cambiar los datos (`key`) |
+| Progreso | `components/ui/progress.tsx` | Desliza con `translateX`; aria real; destello al cruzar el 100 % en vivo |
+| Skeletons | `components/ui/skeleton.tsx`, `loading.tsx` (inicio, actividad, detalle, patrimonio) | Sin retrasos artificiales |
+
+`prefers-reduced-motion: reduce` pone todas las animaciones y transiciones a 0,01 ms y detiene los bucles (spinner, skeleton). El e2e corre con reducción de movimiento (determinista) y la sección [18] comprueba el conteo con movimiento normal.
+
+## 6. Pruebas (370 + 303)
 
 | Suite | Qué demuestra |
 |---|---|

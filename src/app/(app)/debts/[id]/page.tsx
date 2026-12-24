@@ -17,6 +17,7 @@ import { estimatedPayoffDate, suggestInterest, type DebtFrequency } from '@/lib/
 import { todayISO } from '@/lib/dates'
 import { centsToInputString, decimalToCents, formatCents } from '@/lib/money'
 import { newId } from '@/lib/utils'
+import { Progress } from '@/components/ui/progress'
 
 export const metadata: Metadata = { title: 'Deuda' }
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -74,9 +75,7 @@ export default async function DebtDetailPage({ params, searchParams }: { params:
           <div>
             <p className="text-sm text-muted">Capital pendiente</p>
             <p className="text-3xl font-bold tracking-tight" data-testid="debt-outstanding"><Amount cents={d.outstandingCents} /></p>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={paidPct} aria-valuemin={0} aria-valuemax={100} aria-label="Capital amortizado">
-              <div className="h-full bg-primary" style={{ width: `${paidPct}%` }} />
-            </div>
+            <Progress className="mt-2" value={paidPct} valueNow={paidPct} label="Capital amortizado" barClassName="bg-primary" />
             <p className="mt-1 text-xs text-muted">{paidPct} % amortizado de <Amount cents={initial} /></p>
           </div>
           <dl className="grid grid-cols-2 gap-3 text-sm" data-testid="debt-metrics">

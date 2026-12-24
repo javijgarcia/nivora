@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { ChevronLeft, ChevronRight, PiggyBank, Plus } from 'lucide-react'
 import { EmptyState, Page, PageHeader } from '@/components/layout/page-header'
 import { buttonClasses } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
 import { Card, Notice } from '@/components/ui/card'
 import { loadBudgets } from '@/features/planning/queries'
 import { Amount } from '@/features/privacy/amount'
@@ -65,9 +66,7 @@ export default async function BudgetsPage({ searchParams }: { searchParams: Prom
                         <p className="truncate font-semibold">{name(b.category_id)}</p>
                         <p className="shrink-0 text-sm font-semibold tabular-nums" data-testid="budget-percent">{Math.round(p.percent)} %</p>
                       </div>
-                      <div className="h-2.5 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.round(p.percent))} aria-label={`${name(b.category_id)}: ${Math.round(p.percent)} % consumido`}>
-                        <div className={cn('h-full rounded-full', TONE_BAR[p.tone])} style={{ width: `${Math.min(100, p.percent)}%` }} />
-                      </div>
+                      <Progress className="h-2.5" value={p.percent} valueNow={Math.min(100, Math.round(p.percent))} label={`${name(b.category_id)}: ${Math.round(p.percent)} % consumido`} barClassName={TONE_BAR[p.tone]} />
                       <p className="flex justify-between text-sm text-muted">
                         <span><Amount cents={b.spentCents} /> de <Amount cents={b.amountCents} /></span>
                         <span className={cn(p.tone === 'over' && 'font-semibold text-expense')}>

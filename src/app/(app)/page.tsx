@@ -54,10 +54,10 @@ export default async function HomePage() {
         </div>
         <div className="flex shrink-0 items-center">
           <HideBalancesButton />
-          <Link href="/customize" aria-label="Personalizar el inicio" className="grid size-11 place-items-center rounded-full transition hover:bg-surface-2 active:scale-95">
+          <Link href="/customize" aria-label="Personalizar el inicio" className="grid size-11 place-items-center rounded-full press hover:bg-surface-2">
             <SlidersHorizontal className="size-5" aria-hidden="true" />
           </Link>
-          <Link href="/settings" aria-label="Configuración y perfil" className="grid size-11 place-items-center rounded-full transition hover:bg-surface-2 active:scale-95">
+          <Link href="/settings" aria-label="Configuración y perfil" className="grid size-11 place-items-center rounded-full press hover:bg-surface-2">
             <Settings className="size-5" aria-hidden="true" />
           </Link>
         </div>
@@ -65,26 +65,30 @@ export default async function HomePage() {
 
       {layout
         .filter((m) => m.visible)
-        .map((m) => {
+        .map((m, idx) => (
+          <div key={m.id} className="reveal" style={{ '--i': idx } as React.CSSProperties}>
+            {(() => {
           switch (m.id) {
             case 'net_worth':
-              return <NetWorthModule key={m.id} data={netWorth} variant="compact" />
+              return <NetWorthModule data={netWorth} variant="compact" />
             case 'spent_today':
-              return <SpentTodayModule key={m.id} spent={spentToday} />
+              return <SpentTodayModule spent={spentToday} />
             case 'accounts':
-              return <AccountsModule key={m.id} accounts={active} consolidatedCents={consolidated} />
+              return <AccountsModule accounts={active} consolidatedCents={consolidated} />
             case 'monthly_summary':
-              return <MonthlySummaryModule key={m.id} months={monthly} />
+              return <MonthlySummaryModule months={monthly} />
             case 'investments':
-              return <InvestmentsModule key={m.id} data={investments} />
+              return <InvestmentsModule data={investments} />
             case 'upcoming':
-              return <UpcomingModule key={m.id} data={planning} today={today} categoryName={(id) => catById.get(id) ?? 'categoría'} />
+              return <UpcomingModule data={planning} today={today} categoryName={(id) => catById.get(id) ?? 'categoría'} />
             case 'goals':
-              return <GoalsModule key={m.id} data={planning} today={today} />
+              return <GoalsModule data={planning} today={today} />
             case 'recent_transactions':
-              return <RecentModule key={m.id} recent={recent} />
+              return <RecentModule recent={recent} />
           }
-        })}
+            })()}
+          </div>
+        ))}
 
       {layout.every((m) => !m.visible) ? (
         <p className="rounded-card border border-dashed border-border px-4 py-8 text-center text-sm text-muted">

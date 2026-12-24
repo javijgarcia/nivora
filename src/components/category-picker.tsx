@@ -48,7 +48,7 @@ export function CategoryPicker({
               aria-pressed={active}
               onClick={() => onChange(value === c.id ? null : c.id)}
               className={cn(
-                'flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-2xl border px-1 py-2 text-center text-xs font-medium transition active:scale-95',
+                'flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-2xl border px-1 py-2 text-center text-xs font-medium press',
                 active ? 'border-transparent' : 'border-border bg-surface text-foreground',
               )}
               style={active ? { backgroundColor: c.color, color: readableOn(c.color) } : undefined}

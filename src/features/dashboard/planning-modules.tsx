@@ -9,6 +9,7 @@ import { budgetProgress } from '@/lib/planning/budget'
 import { TONE_BAR } from '@/features/planning/tone'
 import { TYPE_LABEL } from '@/lib/planning/labels'
 import { cn } from '@/lib/utils'
+import { Progress } from '@/components/ui/progress'
 
 const dayFmt = new Intl.DateTimeFormat('es-ES', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
 const fmt = (iso: string) => dayFmt.format(new Date(`${iso}T00:00:00Z`))
@@ -66,7 +67,7 @@ function BudgetAlert({ b, name }: { b: BudgetView; name: string }) {
   return (
     <Link href="/budgets" className="block space-y-2 rounded-card border border-border px-4 py-3" data-testid="budget-alert">
       <p className="flex justify-between gap-2 text-sm"><span className="truncate font-medium">Presupuesto de {name}</span><span className="font-semibold tabular-nums">{Math.round(p.percent)} %</span></p>
-      <div className="h-2 overflow-hidden rounded-full bg-surface-2" aria-hidden="true"><div className={cn('h-full rounded-full', TONE_BAR[p.tone])} style={{ width: `${Math.min(100, p.percent)}%` }} /></div>
+      <Progress value={p.percent} barClassName={TONE_BAR[p.tone]} />
       <p className="text-xs text-muted">{p.remainingCents >= 0 ? <>Te quedan <Amount cents={p.remainingCents} /> este mes</> : <>Superado en <Amount cents={-p.remainingCents} /></>}</p>
     </Link>
   )

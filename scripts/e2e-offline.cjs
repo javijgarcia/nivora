@@ -93,7 +93,7 @@ async function main() {
 
   const browser = await chromium.launch()
   const iphone = devices['iPhone 13']
-  const context = await browser.newContext({ ...iphone, locale: 'es-ES', timezoneId: 'Europe/Madrid', serviceWorkers: 'allow', colorScheme: 'light' })
+  const context = await browser.newContext({ ...iphone, reducedMotion: 'reduce', locale: 'es-ES', timezoneId: 'Europe/Madrid', serviceWorkers: 'allow', colorScheme: 'light' })
   const page = await context.newPage()
   const consoleErrors = []
   page.on('pageerror', (e) => consoleErrors.push('pageerror: ' + e.message))
@@ -408,6 +408,7 @@ async function main() {
     await page.goto(APP + '/activity')
     await page.getByRole('link', { name: /Ahorro mensual/ }).first().click()
     await page.waitForURL(/\/activity\/[0-9a-f-]{36}/)
+    await page.getByLabel('Hacia').waitFor({ timeout: 10000 })
     check('detalle de traspaso: formulario propio', await page.getByLabel('Hacia').isVisible() && await page.getByRole('heading', { name: 'Traspaso' }).isVisible())
     await page.locator('#amount').fill('150')
     await page.getByRole('button', { name: 'Guardar cambios' }).click()
@@ -429,7 +430,8 @@ async function main() {
     await page.waitForURL(/account=/)
     check('«Ver sus movimientos» filtra por esa cuenta', !(await mainText()).includes('Mercadona'))
     await page.goto(APP + `/accounts/${bbva.id}`)
-    await page.locator('#name').fill('BBVA Principal')
+    await page.waitForLoadState('networkidle')
+    await page.locator('#name').first().fill('BBVA Principal')
     await page.getByRole('button', { name: 'Guardar cambios' }).click()
     await waitFor(() => bbva.name === 'BBVA Principal')
     check('editar cuenta: nombre actualizado y aviso', bbva.name === 'BBVA Principal' && (await waitFor(() => page.getByText('Cambios guardados').isVisible())))
@@ -1042,6 +1044,7 @@ async function main() {
       await waitFor(() => mock.state.contributions.length === 2)
       await page.reload()
       check('retirada de 50 € → 20 % (200 € ahorrados)', /20 %/.test(await page.getByTestId('goal-percent').first().innerText()))
+      check('barra de objetivo: aria real (20) y desplazamiento coherente (-80 %)', await waitFor(async () => (await page.locator('[role=progressbar]').first().getAttribute('aria-valuenow')) === '20' && (await page.locator('[role=progressbar] > div').first().evaluate((el) => el.style.transform)) === 'translateX(-80%)', { timeout: 5000 }))
       await page.screenshot({ path: path.join(SHOTS, '20-goal-detail.png'), fullPage: true })
       await page.goto(APP + '/')
       await page.waitForLoadState('networkidle')
@@ -1353,14 +1356,63 @@ async function main() {
 
       // --- Ajustes
       await page.goto(APP + '/settings')
-      check('Ajustes enlaza con Inversiones y Deudas y muestra v0.6 · Fase 6', (await page.locator('a[href="/investments"]').count()) === 1 && (await page.locator('a[href="/debts"]').count()) === 1 && /v0.6.1 · Fase 6/.test(await page.locator('main').innerText()))
+      check('Ajustes enlaza con Inversiones y Deudas y muestra v0.6 · Fase 6', (await page.locator('a[href="/investments"]').count()) === 1 && (await page.locator('a[href="/debts"]').count()) === 1 && /v0.6.2 · Fase 6/.test(await page.locator('main').innerText()))
       await page.emulateMedia({ colorScheme: 'dark' })
       await page.goto(APP + '/investments')
       await page.screenshot({ path: path.join(SHOTS, '29-investments-dark.png'), fullPage: true })
       await page.emulateMedia({ colorScheme: 'light' })
     }
 
-    console.log('\n[18] Cerrar sesión limpia el dispositivo')
+    console.log('\n[18] Motion · conteo de cifras (movimiento normal) y ocultar/mostrar')
+    {
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      const tabA = await context.newPage()
+      await tabA.emulateMedia({ reducedMotion: 'no-preference' })
+      await tabA.goto(APP + '/')
+      await tabA.waitForLoadState('networkidle')
+      const heroSel = '#nw-title >> xpath=.. >> .tabular-nums'
+      await tabA.locator(heroSel).first().waitFor()
+      const before = (await tabA.locator(heroSel).first().innerText()).trim()
+      // otra pestaña registra un gasto grande; la A refresca sus datos del servidor
+      const tabB = await context.newPage()
+      await tabB.goto(APP + '/add')
+      await tabB.waitForLoadState('networkidle')
+      await tabB.locator('#amount').fill('777,77')
+      await tabB.getByRole('button', { name: /Restaurantes/ }).click()
+      await tabB.locator('#description').fill('Motion check')
+      await tabB.getByRole('button', { name: 'Guardar gasto' }).click()
+      await waitFor(() => mock.state.transactions.some((t) => t.description === 'Motion check'))
+      await tabB.close()
+      await tabA.evaluate(() => {
+        window.__samples = []
+        const el = document.querySelector('#nw-title').parentElement.querySelector('.tabular-nums')
+        const t0 = performance.now()
+        const loop = () => { window.__samples.push(el.firstChild.nodeValue); if (performance.now() - t0 < 1500) requestAnimationFrame(loop) }
+        requestAnimationFrame(loop)
+        window.next.router.refresh()
+      })
+      await sleep(1700)
+      const samples = await tabA.evaluate(() => window.__samples)
+      const distinct = [...new Set(samples)]
+      const finalTxt = (await tabA.locator(heroSel).first().innerText()).trim()
+      check('el patrimonio cambia tras el gasto', finalTxt !== before, `${before} → ${finalTxt}`)
+      check('el conteo pasa por valores intermedios (no salta)', distinct.length >= 4, `${distinct.length} valores distintos`)
+      check('el valor final es el real del servidor', finalTxt === distinct[distinct.length - 1] && !!finalTxt)
+      // el último texto debe ser el real: coincide con un render nuevo de la misma página
+      await tabA.reload()
+      await tabA.waitForLoadState('networkidle')
+      check('el valor final animado == valor de una carga nueva', (await tabA.locator(heroSel).first().innerText()).trim() === finalTxt)
+      // ocultar / mostrar: aparece la clase de fundido solo al conmutar
+      check('sin conmutar no hay fundido', (await tabA.locator('.animate-fade').count()) === 0)
+      await tabA.getByRole('button', { name: 'Ocultar saldos' }).click()
+      check('al ocultar hay fundido y se oculta la cifra', (await tabA.locator('.animate-fade').count()) > 0 && /••••••/.test(await tabA.locator('main').innerText()))
+      await tabA.getByRole('button', { name: 'Mostrar saldos' }).click()
+      await waitFor(() => mock.state.preferences.hide_balances === false)
+      await tabA.close()
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+    }
+
+    console.log('\n[19] Cerrar sesión limpia el dispositivo')
     await page.goto(APP + '/settings')
     await page.waitForLoadState('networkidle')
     page.once('dialog', (d) => d.accept())

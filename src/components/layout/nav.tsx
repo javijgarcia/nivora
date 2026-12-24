@@ -39,7 +39,7 @@ export function BottomNav() {
                   href={item.href}
                   aria-label="Añadir movimiento"
                   aria-current={active ? 'page' : undefined}
-                  className="-mt-5 grid size-14 place-items-center rounded-full bg-accent text-accent-foreground shadow-card ring-4 ring-surface transition active:scale-95"
+                  className="-mt-5 grid size-14 place-items-center rounded-full bg-accent text-accent-foreground shadow-card ring-4 ring-surface press"
                 >
                   <Icon className="size-7" strokeWidth={2.5} aria-hidden="true" />
                 </Link>

@@ -121,8 +121,8 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
       >
         <span
           className={cn(
-            'absolute top-1 size-6 rounded-full bg-white shadow transition-all',
-            checked ? 'left-7' : 'left-1',
+            'absolute left-1 top-1 size-6 rounded-full bg-white shadow transition-transform',
+            checked ? 'translate-x-6' : 'translate-x-0',
           )}
         />
       </button>

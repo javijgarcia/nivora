@@ -67,7 +67,7 @@ export function NetWorthModule({ data, variant = 'full' }: { data: NetWorthSumma
       <p className="mt-2 text-xs text-[#F4F7F5]/60">
         {accountCount === 0
           ? 'Aún no hay cuentas incluidas en el cálculo.'
-          : 'Activos = saldos positivos; pasivos = saldos negativos (p. ej. una tarjeta con deuda). Préstamos e inversiones se sumarán en la Fase 6.'}
+          : 'Activos = saldos positivos e inversiones; pasivos = saldos negativos, tarjetas con deuda y préstamos.'}
       </p>
       </>)}
     </Card>
@@ -103,7 +103,7 @@ export function AccountsModule({ accounts, consolidatedCents }: { accounts: Acco
               <Link
                 key={a.id}
                 href={`/accounts/${a.id}`}
-                className="w-44 shrink-0 rounded-card p-4 shadow-card transition active:scale-[0.98]"
+                className="w-44 shrink-0 rounded-card p-4 shadow-card press-card"
                 style={{ backgroundColor: a.color, color: readableOn(a.color) }}
               >
                 <AccountTypeIcon type={a.type} className="size-6" />

@@ -25,7 +25,7 @@ export function PageHeader({
 
 /** Contenedor estándar de contenido (ancho máximo + espacio para la navegación inferior). */
 export function Page({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn('mx-auto w-full max-w-2xl px-4 pt-5 md:pt-8', className)}>{children}</div>
+  return <div className={cn('page-enter mx-auto w-full max-w-2xl px-4 pt-5 md:pt-8', className)}>{children}</div>
 }
 
 export function EmptyState({
