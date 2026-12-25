@@ -95,3 +95,5 @@ public/sw.js           service worker
 tests/                 db/ (RLS) · unit/
 scripts/               e2e, mock de Supabase, generador de iconos
 ```
+
+**Informes y copias (Fase 7):** informes por semana/mes/trimestre/año/rango con comparativa, cierre mensual con frases calculadas sobre tus datos, exportación a CSV y Excel (movimientos, cuentas, inversiones, deudas, informe), copia de seguridad en JSON con suma de comprobación y restauración con simulacro previo que solo añade lo que falta (nunca sobrescribe). Migración `20261225000007_backup_restore.sql` (orden … → 0006 → 0007).

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { CalendarDays, ChevronRight, FileUp, Landmark, LineChart, PiggyBank, Repeat, Tags, Target } from 'lucide-react'
+import { BarChart3, CalendarDays, ChevronRight, DatabaseBackup, FileUp, Landmark, LineChart, PiggyBank, Repeat, Tags, Target } from 'lucide-react'
+import { APP_PHASE, APP_VERSION } from '@/lib/version'
 import { Card } from '@/components/ui/card'
 import { Page, PageHeader } from '@/components/layout/page-header'
 import {
@@ -94,6 +95,26 @@ export default async function SettingsPage() {
             <ChevronRight className="size-5 text-muted" aria-hidden="true" />
           </Card>
         </Link>
+        <Link href="/reports" className="block">
+          <Card className="flex min-h-14 items-center gap-3">
+            <BarChart3 className="size-5 text-muted" aria-hidden="true" />
+            <span className="flex-1">
+              <span className="block font-semibold">Informes</span>
+              <span className="block text-sm text-muted">Por periodo y cierre mensual</span>
+            </span>
+            <ChevronRight className="size-5 text-muted" aria-hidden="true" />
+          </Card>
+        </Link>
+        <Link href="/exports" className="block">
+          <Card className="flex min-h-14 items-center gap-3">
+            <DatabaseBackup className="size-5 text-muted" aria-hidden="true" />
+            <span className="flex-1">
+              <span className="block font-semibold">Exportar y copias</span>
+              <span className="block text-sm text-muted">Excel, CSV y copia de seguridad</span>
+            </span>
+            <ChevronRight className="size-5 text-muted" aria-hidden="true" />
+          </Card>
+        </Link>
         <Link href="/debts" className="block">
           <Card className="flex min-h-14 items-center gap-3">
             <Landmark className="size-5 text-muted" aria-hidden="true" />
@@ -108,7 +129,7 @@ export default async function SettingsPage() {
         <PrivacyPanel initialAutoHide={preferences.auto_hide_on_open} />
         <OfflinePanel />
         <AccountPanel userId={user!.id} />
-        <p className="pb-2 text-center text-xs text-muted">Óbolos v0.6.2 · Fase 6 · Tu dinero. Tu visión. Tu control.</p>
+        <p className="pb-2 text-center text-xs text-muted">Óbolos v{APP_VERSION} · {APP_PHASE} · Tu dinero. Tu visión. Tu control.</p>
       </div>
     </Page>
   )

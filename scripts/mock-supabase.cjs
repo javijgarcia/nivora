@@ -462,6 +462,35 @@ function startMock(port = 54321) {
         state.rpcLog.push({ fn, args: a })
         if ((state.failRpc || []).includes(fn)) return err('PGRST202', 'Could not find the function public.' + fn, 404)
         if (fn === 'search_transactions') return json(200, searchTransactions(state, a))
+        if (fn === 'restore_backup') {
+          // Réplica en JS de la SQL (la SQL real se prueba en tests/db/phase7): solo añade lo que falta, categorías por nombre
+          const t = a.p_tables || {}
+          const own = { accounts: state.accounts, transfers: state.transfers, transactions: state.transactions, recurring_rules: state.recurringRules, scheduled_transactions: state.scheduled, budgets: state.budgets, savings_goals: state.goals, goal_contributions: state.contributions, debts: state.debts, debt_payments: state.debtPayments, instruments: state.instruments, investment_trades: state.trades, investment_prices: state.prices, fx_rates: state.fxRates }
+          const withCat = new Set(['transactions', 'recurring_rules', 'scheduled_transactions', 'budgets'])
+          const sum = {}, map = {}, adds = {}, catAdds = []
+          const cats = [...(t.categories || [])].sort((x, y) => (x.parent_id ? 1 : 0) - (y.parent_id ? 1 : 0))
+          for (const c of cats) {
+            const parent = c.parent_id ? (map[c.parent_id] || c.parent_id) : null
+            const hit = state.categories.find((x) => x.id === c.id) || state.categories.find((x) => x.kind === c.kind && x.name.toLowerCase() === c.name.toLowerCase() && (x.parent_id ?? null) === parent)
+            if (hit) map[c.id] = hit.id
+            else { map[c.id] = c.id; catAdds.push({ ...c, parent_id: parent }); state.categories.push({ ...c, parent_id: parent }) }
+          }
+          sum.categories = { total: cats.length, inserted: catAdds.length, skipped: cats.length - catAdds.length }
+          for (const [name, list] of Object.entries(own)) {
+            const rows = t[name] || []
+            adds[name] = []
+            for (const r of rows) {
+              if (list.some((x) => x.id === r.id) || adds[name].some((x) => x.id === r.id)) continue
+              const row = { ...r }
+              if (withCat.has(name) && row.category_id) row.category_id = map[row.category_id] || row.category_id
+              adds[name].push(row)
+            }
+            sum[name] = { total: rows.length, inserted: adds[name].length, skipped: rows.length - adds[name].length }
+          }
+          if (a.p_dry_run) { for (const c of catAdds) state.categories.splice(state.categories.findIndex((x) => x.id === c.id), 1); return err('OBDRY', JSON.stringify(sum)) }
+          for (const [name, list] of Object.entries(own)) list.push(...adds[name])
+          return json(200, sum)
+        }
         if (fn === 'net_worth_history') return json(200, netWorthHistory(state, a))
         if (fn === 'monthly_summary') return json(200, monthlySummary(state, a))
         if (fn === 'create_transfer') {
@@ -542,6 +571,7 @@ function startMock(port = 54321) {
           const cur = row[k]
           if (op === 'eq' && String(cur) !== val) return false
           if (op === 'neq' && String(cur) === val) return false
+          if (op === 'in' && !val.replace(/^\(|\)$/g, '').split(',').map((x) => x.replace(/^"|"$/g, '')).includes(String(cur))) return false
           if (op === 'gt' && !(cur > val)) return false
           if (op === 'lt' && !(cur < val)) return false
           if (op === 'gte' && !(cur >= val)) return false

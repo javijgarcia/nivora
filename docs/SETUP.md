@@ -50,6 +50,8 @@ select cron.schedule('nivora-materialize', '5 3 * * *',
 
 *SQL Editor* → pega `supabase/migrations/20261224000006_wealth.sql` → **Run** (aditiva; requiere 0002–0005). Orden: 0002 → 0003 → 0004 → 0005 → 0006. Sin ella, Deudas e Inversiones muestran un aviso y el resto sigue funcionando.
 
+**Fase 7:** *SQL Editor* → pega `supabase/migrations/20261225000007_backup_restore.sql` → **Run** (aditiva; requiere 0002–0006; orden …→ 0006 → 0007). Solo añade la función de restauración de copias. Sin ella, Informes y Exportar funcionan igual; solo falla «Restaurar» (la app lo avisa). Exportar y restaurar usan únicamente tu sesión y la clave pública, nunca la `service_role`.
+
 **Claves de cotizaciones (opcionales; sin ellas todo funciona con precio manual).** Van SOLO en variables de entorno del servidor (Vercel → *Settings → Environment Variables*, y `.env.local`). Nunca con prefijo `NEXT_PUBLIC_` y **NUNCA pongas aquí la `service_role` key**.
 
 | Proveedor | Para qué | Cómo conseguir la clave | Variable | Plan gratuito |

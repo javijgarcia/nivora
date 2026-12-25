@@ -154,6 +154,22 @@ Tablas de fases posteriores (recurrentes, importación, inversiones, deudas, pre
 
 Tokens CSS en `globals.css`; los textos de color se ajustan donde la paleta base no llega a 4.5:1 (p. ej. texto de gasto en claro `#B93C3C`, no el coral puro). El texto sobre colores elegidos por el usuario (cuentas, categorías) se calcula por contraste (`lib/color.ts`, con test). Zonas seguras de iOS con `env(safe-area-inset-*)`; `viewport-fit=cover`; campos a 16 px para evitar el zoom de iOS; objetivos táctiles ≥ 44 px; `prefers-reduced-motion` respetado.
 
+### Fase 7 · Analítica, exportación y copias (v0.7.0)
+
+**Informes** (`/reports`): periodo semana / mes / trimestre / año / personalizado (≤ ~5 años), con navegación y comparativa con el periodo anterior equivalente. Se calculan en TypeScript puro y testeado (`lib/reports/{period,report,close}.ts`) sobre los movimientos REALIZADOS de las cuentas que cuentan en el patrimonio (mismo criterio que el Inicio); los traspasos no son ingreso ni gasto. Las subcategorías se agrupan bajo su categoría principal. La tasa de ahorro es `balance ÷ ingresos` y es «—» si no hay ingresos. La evolución de patrimonio, inversiones y deudas sale de `net_worth_history` (hasta 36 meses); «Deudas» incluye préstamos y cualquier saldo negativo.
+
+**Cierre mensual** (`/reports/close`): cada frase sale de un cálculo (ingresado, gastado, ahorrado, mayor categoría, categorías que suben ≥ 20 € y ≥ 10 %, cambio de patrimonio, aportaciones a objetivos). Sin consejos ni estimaciones. Con «ocultar saldos» las frases enmascaran los importes (`MaskedText`).
+
+**Exportación** (`GET /api/export`, solo lectura, con la sesión del usuario y RLS): movimientos, cuentas, inversiones, deudas e informe, en CSV (UTF-8 con BOM, «;» y coma decimal, fechas ISO; neutraliza fórmulas en texto) o Excel (.xlsx escrito con `fflate`, sin dependencias nuevas: importes y fechas como valores reales, cabecera congelada). Filtros por fechas y cuentas. Todo se pide por páginas (`fetchAll`) para no truncar nunca en 1000 filas. CSV exporta la hoja principal; Excel, todas.
+
+**Copia de seguridad**: un `.json` (`format: obolos-backup`, `version: 1`) con 15 tablas y un SHA-256 de su contenido. **No incluye** perfil, ajustes ni historial de importaciones. Contiene datos financieros sin cifrar.
+
+**Restauración** (migración `20261225000007_backup_restore.sql`, función `restore_backup(p_tables, p_dry_run)`):
+1. El navegador valida el archivo (formato, versión, suma de comprobación, ids, referencias entre tablas).
+2. **Simulacro** en la base de datos: ejecuta todo con las restricciones y triggers reales y lo revierte lanzando `OBDRY` con el resumen. No escribe nada.
+3. Con confirmación explícita, la misma función en modo real.
+Reglas: **solo añade lo que falta** (`ON CONFLICT DO NOTHING`); nunca sobrescribe. Atómica (todo o nada). `SECURITY INVOKER` con RLS; `user_id` se fuerza al usuario actual. Las categorías equivalentes por (tipo, nombre, padre) se reutilizan —así no se duplican las de por defecto— y se redirigen movimientos, recurrentes, programados y presupuestos. Una copia de OTRO usuario en la misma base falla con un error claro (ids ya existentes en otra cuenta). Sin `service_role`.
+
 ### Sistema de motion (v0.6.2, sin migración, coste cero, sin dependencias nuevas)
 
 Una sola guía en `globals.css` (variables `--dur-*`, `--ease-*`, `--press-scale*`, `--reveal-distance`); `--default-transition-*` de Tailwind las hereda, así que todas las utilidades `transition` comparten duración y curva. Solo `transform` y `opacity` en animaciones continuas.
@@ -172,7 +188,7 @@ Una sola guía en `globals.css` (variables `--dur-*`, `--ease-*`, `--press-scale
 
 `prefers-reduced-motion: reduce` pone todas las animaciones y transiciones a 0,01 ms y detiene los bucles (spinner, skeleton). El e2e corre con reducción de movimiento (determinista) y la sección [18] comprueba el conteo con movimiento normal.
 
-## 6. Pruebas (370 + 303)
+## 6. Pruebas (408 + 343)
 
 | Suite | Qué demuestra |
 |---|---|
